@@ -22,6 +22,8 @@ node_names_table = nil
 
 -- SPA ids to node names: name = id_name_table[device_id][node_id]
 id_name_table = nil
+-- nodes still being created: node = pending_nodes_table["device_id:node_id"]
+pending_nodes_table = nil
 
 -- node error recovery state: recovery = device_recovery_table[device_name]
 RECOVERY_MAX_ATTEMPTS = 3
@@ -358,6 +360,12 @@ end
 function createNode(parent, id, obj_type, factory, properties)
   local dev_props = parent.properties
   local parent_id = tonumber(dev_props["spa.object.id"])
+  local pending_key = parent_id .. ":" .. id
+
+    -- remove a node that is still being created because we are replacing it
+  if pending_nodes_table[pending_key] ~= nil then
+    removeNode(parent, id)
+  end
 
   -- set the device id and spa factory name; REQUIRED, do not change
   properties["device.id"] = parent["bound-id"]
@@ -560,8 +568,17 @@ function createNode(parent, id, obj_type, factory, properties)
 
   -- create the node
   local node = Node("adapter", properties)
+  pending_nodes_table[pending_key] = node
   parent:set_managed_pending(id)
   node:activate(Features.ALL, function (n, err)
+      -- the node was replaced or removed while being created
+      if pending_nodes_table[pending_key] ~= node then
+        if not err then
+          n:request_destroy()
+        end
+        return
+      end
+      pending_nodes_table[pending_key] = nil
       if err then
         log:warning ("Failed to create ALSA node " ..
             tostring (properties["node.name"]) .. ": " .. tostring(err))
@@ -576,6 +593,8 @@ end
 function removeNode(parent, id)
   local parent_id = tonumber(parent.properties["spa.object.id"])
   local ids = {id, SPLIT_PCM_PARENT_OFFSET + id, SPLIT_PCM_OFFSET + id}
+
+  pending_nodes_table[parent_id .. ":" .. id] = nil
 
   for _, j in pairs(ids) do
     local node_name = id_name_table[parent_id][j]
@@ -792,6 +811,7 @@ function createMonitor ()
   device_names_table = {}
   node_names_table = {}
   id_name_table = {}
+  pending_nodes_table = {}
   device_recovery_table = {}
 
   -- activate monitor
