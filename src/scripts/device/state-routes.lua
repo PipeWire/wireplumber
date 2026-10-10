@@ -64,12 +64,16 @@ find_stored_routes_hook = SimpleEventHook {
       local route_info = nil
 
       -- find a route that was previously stored for a device_id
+      local best = 0
       for _, ri in pairs (dev_info.route_infos) do
         if cutils.arrayContains (ri.devices, tonumber (device_id)) and
-            (ri.profiles == nil or cutils.arrayContains (ri.profiles, dev_info.active_profile)) and
-            cutils.arrayContains (spr, ri.name) then
-          route_info = ri
-          break
+            (ri.profiles == nil or cutils.arrayContains (ri.profiles, dev_info.active_profile)) then
+          local score = (cutils.arrayContains (spr, ri.eld) and 2 or 0) +
+              (cutils.arrayContains (spr, ri.name) and 1 or 0)
+          if score > best then
+            route_info = ri
+            best = score
+          end
         end
       end
 
@@ -260,7 +264,7 @@ store_or_restore_routes_hook = AsyncEventHook {
                   string.format ("storing route(%s) props of device(%s)",
                     route.name, dev_info.name))
 
-              saveRouteProps (dev_info, route)
+              saveRouteProps (dev_info, route, route_info.eld)
             end
 
             ::skip_route::
@@ -286,25 +290,30 @@ store_or_restore_routes_hook = AsyncEventHook {
   }
 }
 
-local function routePropsKey (dev_info, route)
+local function routePropsKey (dev_info, route, name)
+  name = name or route.name
   if dev_info.asha_set and route.direction == "Output" then
-    return "bluez_set.asha_" .. dev_info.asha_set .. ":output:" .. route.name
+    return "bluez_set.asha_" .. dev_info.asha_set .. ":output:" .. name
   end
-  return dev_info.name .. ":" .. route.direction:lower () .. ":" .. route.name
+  return dev_info.name .. ":" .. route.direction:lower () .. ":" .. name
 end
 
-function saveRouteProps (dev_info, route)
+function saveRouteProps (dev_info, route, eld)
   local props = route.props.properties
   local key = routePropsKey (dev_info, route)
-
-  state_meta:set (key, Json.Object {
+  local value = Json.Object {
     volume = props.volume,
     mute = props.mute,
     channelVolumes = props.channelVolumes and Json.Array (props.channelVolumes),
     channelMap = props.channelMap and Json.Array (props.channelMap),
     latencyOffsetNsec = props.latencyOffsetNsec,
     iec958Codecs = props.iec958Codecs and Json.Array (props.iec958Codecs),
-  }:to_string ())
+  }:to_string ()
+
+  state_meta:set (key, value)
+  if eld then
+    state_meta:set (routePropsKey (dev_info, route, eld), value)
+  end
 end
 
 -- copies existing per-device route preferences to the ASHA set on first use
@@ -324,15 +333,16 @@ function migrateAshaRouteProps (dev_info, route)
 end
 
 function getStoredRouteProps (dev_info, route)
-  local key = routePropsKey (dev_info, route)
-  local value = state_meta:get (key)
-  if value then
-    local json = Json.Raw (value)
+  local function get (name)
+    local value = state_meta:get (routePropsKey (dev_info, route, name))
+    local json = value and Json.Raw (value)
     if json and json:is_object () then
       return json:parse ()
     end
   end
-  return {}
+
+  local props = route.eld and get (route.eld)
+  return props or get (route.name) or {}
 end
 
 -- stores an array with the route names that are selected
@@ -343,6 +353,9 @@ function saveProfileRoutes (dev_info, profile_name)
   for idx, ri in pairs (dev_info.route_infos) do
     if ri.save then
       table.insert (routes, ri.name)
+      if ri.eld then
+        table.insert (routes, ri.eld)
+      end
     end
   end
 

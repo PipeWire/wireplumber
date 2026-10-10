@@ -58,20 +58,24 @@ end
 
 function module.find_route_info (dev_info, route, return_new)
   local ri = dev_info.route_infos [route.index]
-  if not ri and return_new then
-    ri = {
-      index = route.index,
-      name = route.name,
-      direction = route.direction,
-      devices = route.devices or {},
-      profiles = route.profiles,
-      priority = route.priority or 0,
-      available = route.available or "unknown",
-      prev_available = route.available or "unknown",
-      active = false,
-      prev_active = false,
-      save = false,
-    }
+  if return_new then
+    if not ri then
+      ri = {
+        index = route.index,
+        name = route.name,
+        direction = route.direction,
+        devices = route.devices or {},
+        profiles = route.profiles,
+        priority = route.priority or 0,
+        available = route.available or "unknown",
+        prev_available = route.available or "unknown",
+        active = false,
+        prev_active = false,
+        save = false,
+      }
+    end
+    -- the ELD info of an existing route can change
+    ri.eld = module.get_route_eld (route)
   end
   return ri
 end
@@ -108,6 +112,28 @@ function module.profile_has_route (device, profile_index, direction)
     end
   end
   return false
+end
+
+-- Returns for example "eld:MONITOR|0x100:surround51"
+function module.get_route_eld (route)
+  -- route.info is {number_of_items, key1, value1, key2, value2...}
+  local items = route.info or {}
+  local info = {}
+  for i = 2, #items - 1, 2 do
+    info [items [i]] = items [i + 1]
+  end
+  local product = info ["device.product.name"]
+  if not product or product == "" then
+    return nil
+  end
+  local port = info ["hdmi.port-id"]
+  if port ~= nil and port ~= "" then
+    port = "|" .. port
+  else
+    port = ""
+  end
+  local variant = route.name:match (":.+") or ""
+  return "eld:" .. product .. port .. variant
 end
 
 return module
