@@ -33,27 +33,27 @@ snap_pm:add_interest_match (
   }
 )
 
--- Check playback node permissions
+-- Check playback stream permissions
 snap_pm:add_interest_match (
   function (_, client, _)
     local allowed = client.properties:get_boolean ("pipewire.snap.audio.playback")
     return allowed and Perm.ALL or Perm.NONE
   end,
   Interest {
-    type = "node",
-    Constraint { "media.class", "=", "Audio/Sink"}
+    type = "stream",
+    Constraint { "media.class", "=", "Audio/Sink", type = "wp" }
   }
 )
 
--- Check record node permissions
+-- Check record stream permissions
 snap_pm:add_interest_match (
   function (_, client, _)
     local allowed = client.properties:get_boolean ("pipewire.snap.audio.record")
     return allowed and Perm.ALL or Perm.NONE
   end,
   Interest {
-    type = "node",
-    Constraint { "media.class", "=", "Audio/Source"}
+    type = "stream",
+    Constraint { "media.class", "=", "Audio/Source", type = "wp" }
   }
 )
 

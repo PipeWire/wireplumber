@@ -63,7 +63,7 @@ Core.update_properties {
 portal_pm = PermissionManager ()
 portal_pm:set_default_permissions (Perm.INVALID)
 
--- Add interest in camera video source nodes
+-- Add interest in camera video source streams
 portal_pm:add_interest_match (
   function (_, client, _)
     local client_id = client["bound-id"]
@@ -123,9 +123,9 @@ portal_pm:add_interest_match (
     return allowed and DEFAULT_PERMISSIONS or Perm.NONE
   end,
   Interest {
-    type = "node",
-    Constraint { "media.role", "=", "Camera" },
-    Constraint { "media.class", "=", "Video/Source" },
+    type = "stream",
+    Constraint { "media.role", "=", "Camera", type = "wp" },
+    Constraint { "media.class", "=", "Video/Source", type = "wp" },
   }
 )
 
