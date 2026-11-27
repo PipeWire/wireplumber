@@ -14,6 +14,7 @@
 #include "proxy-interfaces.h"
 #include "object-manager.h"
 #include "json-utils.h"
+#include "stream.h"
 #include "error.h"
 #include "core.h"
 #include "log.h"
@@ -27,6 +28,11 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-permission-manager")
  * The WpPermissionManager class is in charge of updating automatically
  * permissions on interested objects every time they are added or removed for
  * a particular client.
+ *
+ * Interests can also match streams. The permissions of a matched stream are
+ * applied to its ports, and its node gets the permissions of all its matched
+ * streams combined, so that a node can be shared by several streams with
+ * different permissions.
  *
  * WpPermissionManager API.
  *
@@ -152,7 +158,7 @@ wp_permission_manager_activate_get_next_step (WpObject * self,
 
 static guint32
 invoke_permissions_closure (WpPermissionManager *self, WpClient *client,
-    WpGlobalProxy *object, GClosure *closure)
+    WpObject *object, GClosure *closure)
 {
   GValue args[3] = { G_VALUE_INIT, G_VALUE_INIT, G_VALUE_INIT };
   GValue ret = G_VALUE_INIT;
@@ -162,7 +168,7 @@ invoke_permissions_closure (WpPermissionManager *self, WpClient *client,
   g_value_set_object (&args[0], self);
   g_value_init (&args[1], WP_TYPE_CLIENT);
   g_value_set_object (&args[1], client);
-  g_value_init (&args[2], WP_TYPE_GLOBAL_PROXY);
+  g_value_init (&args[2], WP_TYPE_OBJECT);
   g_value_set_object (&args[2], object);
   g_value_init (&ret, G_TYPE_UINT);
 
@@ -238,18 +244,28 @@ match_rules_cb (gpointer data, const gchar * action, WpSpaJson * value,
 
 static gboolean
 get_rules_matched_object_permissions (WpPermissionManager *self,
-    WpSpaJson *rules, WpGlobalProxy *object, guint32 *perms)
+    WpSpaJson *rules, WpObject *object, guint32 *perms)
 {
   g_autoptr (GError) e = NULL;
   g_autoptr (WpProperties) gp_props = NULL;
   g_autoptr (WpProperties) po_props = NULL;
   MatchRulesCallbackData data = { FALSE, 0 };
 
-  /* Check global proxy properties */
-  gp_props = wp_global_proxy_get_global_properties (object);
-  if (gp_props && !wp_json_utils_match_rules (rules, gp_props, match_rules_cb,
-      &data, &e))
-    goto error;
+  /* Check stream properties if it is a stream */
+  if (WP_IS_STREAM (object)) {
+    po_props = wp_stream_get_properties (WP_STREAM (object));
+    if (po_props && !wp_json_utils_match_rules (rules, po_props,
+        match_rules_cb, &data, &e))
+      goto error;
+  }
+
+  /* Check global proxy properties if it is a global proxy */
+  if (WP_IS_GLOBAL_PROXY (object)) {
+    gp_props = wp_global_proxy_get_global_properties (WP_GLOBAL_PROXY (object));
+    if (gp_props && !wp_json_utils_match_rules (rules, gp_props,
+        match_rules_cb, &data, &e))
+      goto error;
+  }
 
   /* Also check pipewire object properties if it is a pipewire object */
   if (WP_IS_PIPEWIRE_OBJECT (object)) {
@@ -272,7 +288,7 @@ error:
 
 static gboolean
 get_matched_object_permissions (WpPermissionManager *self, PermissionMatch *m,
-    WpClient *client, WpGlobalProxy *object, guint32 *perms)
+    WpClient *client, WpObject *object, guint32 *perms)
 {
   /* Check interest */
   if (m->interest && wp_object_interest_matches (m->interest, object)) {
@@ -285,9 +301,65 @@ get_matched_object_permissions (WpPermissionManager *self, PermissionMatch *m,
 
   /* Check rules */
   if (m->rules)
-    return get_rules_matched_object_permissions (self, m->rules, object, perms);
+    return get_rules_matched_object_permissions (self, m->rules, object,
+        perms);
 
   return FALSE;
+}
+
+static struct pw_permission *
+find_permission (GArray *arr, guint32 id)
+{
+  for (guint i = 0; i < arr->len; i++) {
+    struct pw_permission *p = &g_array_index (arr, struct pw_permission, i);
+    if (p->id == id)
+      return p;
+  }
+  return NULL;
+}
+
+/* Adds the permissions of an object, merging them with the ones it has */
+static void
+add_permission (GArray *arr, guint32 id, guint32 perms)
+{
+  struct pw_permission *p = find_permission (arr, id);
+
+  if (p) {
+    p->permissions |= perms;
+  } else {
+    struct pw_permission perm = { id, perms };
+    g_array_append_val (arr, perm);
+  }
+}
+
+static void
+add_ports_permissions (GArray *arr, WpIterator *it, guint32 perms)
+{
+  g_auto (GValue) value = G_VALUE_INIT;
+
+  for (; wp_iterator_next (it, &value); g_value_unset (&value)) {
+    WpProxy *port = g_value_get_object (&value);
+    add_permission (arr, wp_proxy_get_bound_id (port), perms);
+  }
+}
+
+static void
+add_stream_permissions (GArray *arr, WpStream *stream, guint32 perms)
+{
+  g_autoptr (WpIterator) ports = NULL;
+  g_autoptr (WpIterator) monitor_ports = NULL;
+  g_autoptr (WpIterator) control_ports = NULL;
+
+  ports = wp_stream_new_ports_iterator (stream);
+  add_ports_permissions (arr, ports, perms);
+
+  monitor_ports = wp_stream_new_monitor_ports_iterator (stream);
+  add_ports_permissions (arr, monitor_ports, perms);
+
+  control_ports = wp_stream_new_control_ports_iterator (stream);
+  add_ports_permissions (arr, control_ports, perms);
+
+  add_permission (arr, wp_stream_get_node_bound_id (stream), perms);
 }
 
 static GArray *
@@ -311,35 +383,39 @@ build_permissions_array (WpPermissionManager *self, WpClient *client)
   }
 
   /* Add object specific permissions in the array */
-  it = wp_object_manager_new_iterator (self->om);
+  it = wp_object_manager_new_filtered_iterator (self->om,
+      WP_TYPE_GLOBAL_PROXY, NULL);
   for (; wp_iterator_next (it, &value); g_value_unset (&value)) {
-    WpGlobalProxy *object = g_value_get_object (&value);
+    WpObject *object = g_value_get_object (&value);
     GHashTableIter iter;
     PermissionMatch *match = NULL;
     g_hash_table_iter_init (&iter, self->matches);
     while (g_hash_table_iter_next (&iter, NULL, (gpointer *)&match)) {
       guint32 perms = PW_PERM_INVALID;
       if (get_matched_object_permissions (self, match, client, object, &perms)
-          && perms != PW_PERM_INVALID) {
-        struct pw_permission obj_perm = { 0, };
-        obj_perm.id = wp_proxy_get_bound_id (WP_PROXY (object));
-        obj_perm.permissions = perms;
-        g_array_append_val (arr, obj_perm);;
-      }
+          && perms != PW_PERM_INVALID)
+        add_permission (arr, wp_proxy_get_bound_id (WP_PROXY (object)), perms);
     }
   }
 
-  /* Merge permissions with same object ID */
-  for (guint i = 0; i < arr->len; i++) {
-    for (guint j = i + 1; j < arr->len; ) {
-      struct pw_permission *a = &g_array_index (arr, struct pw_permission, i);
-      struct pw_permission *b = &g_array_index (arr, struct pw_permission, j);
-      if (a->id == b->id) {
-        a->permissions |= b->permissions;
-        g_array_remove_index (arr, j);
-      } else {
-        j++;
-      }
+  /* Add the permissions of matched streams on their ports and nodes */
+  g_clear_pointer (&it, wp_iterator_unref);
+  it = wp_object_manager_new_filtered_iterator (self->om, WP_TYPE_STREAM,
+      NULL);
+  for (; wp_iterator_next (it, &value); g_value_unset (&value)) {
+    WpObject *stream = g_value_get_object (&value);
+    GHashTableIter iter;
+    PermissionMatch *match = NULL;
+
+    if (!wp_object_test_active_features (stream, WP_STREAM_FEATURE_ACTIVE))
+      continue;
+
+    g_hash_table_iter_init (&iter, self->matches);
+    while (g_hash_table_iter_next (&iter, NULL, (gpointer *)&match)) {
+      guint32 perms = PW_PERM_INVALID;
+      if (get_matched_object_permissions (self, match, client, stream, &perms)
+          && perms != PW_PERM_INVALID)
+        add_stream_permissions (arr, WP_STREAM (stream), perms);
     }
   }
 
@@ -386,7 +462,7 @@ update_client_permissions (WpPermissionManager *self, WpClient *client)
 }
 
 static gboolean
-has_object_match (WpPermissionManager *self, WpGlobalProxy *object)
+has_object_match (WpPermissionManager *self, WpObject *object)
 {
   GHashTableIter iter;
   PermissionMatch *m = NULL;
@@ -412,14 +488,54 @@ update_permissions (WpPermissionManager *self)
   }
 }
 
+/* The ports of a stream can change after the stream was added */
 static void
-on_object_added_or_removed (WpObjectManager *om, WpGlobalProxy *object,
-    gpointer d)
+on_stream_ports_changed (WpStream *stream, WpPermissionManager *self)
+{
+  if (has_object_match (self, WP_OBJECT (stream)))
+    update_permissions (self);
+}
+
+static void
+on_object_added (WpObjectManager *om, WpObject *object, gpointer d)
 {
   WpPermissionManager * self = WP_PERMISSION_MANAGER (d);
 
+  if (WP_IS_STREAM (object))
+    g_signal_connect_object (object, "ports-changed",
+        G_CALLBACK (on_stream_ports_changed), self, 0);
+
   if (has_object_match (self, object))
     self->pending_update = TRUE;
+}
+
+static void
+on_object_removed (WpObjectManager *om, WpObject *object, gpointer d)
+{
+  WpPermissionManager * self = WP_PERMISSION_MANAGER (d);
+
+  if (WP_IS_STREAM (object))
+    g_signal_handlers_disconnect_by_data (object, self);
+
+  if (has_object_match (self, object))
+    self->pending_update = TRUE;
+}
+
+static void
+clear_object_manager (WpPermissionManager *self)
+{
+  g_autoptr (WpIterator) it = NULL;
+  g_auto (GValue) value = G_VALUE_INIT;
+
+  if (!self->om)
+    return;
+
+  it = wp_object_manager_new_filtered_iterator (self->om, WP_TYPE_STREAM,
+      NULL);
+  for (; wp_iterator_next (it, &value); g_value_unset (&value))
+    g_signal_handlers_disconnect_by_data (g_value_get_object (&value), self);
+
+  g_clear_object (&self->om);
 }
 
 static void
@@ -463,15 +579,16 @@ wp_permission_manager_activate_execute_step (WpObject * object,
   switch (step) {
     case STEP_LOAD: {
       /* Install object manager */
-      g_clear_object (&self->om);
+      clear_object_manager (self);
       self->om = wp_object_manager_new (core);
       wp_object_manager_add_interest (self->om, WP_TYPE_GLOBAL_PROXY, NULL);
+      wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
       wp_object_manager_request_object_features (self->om,
           WP_TYPE_GLOBAL_PROXY, WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
       g_signal_connect_object (self->om, "object-added",
-          G_CALLBACK (on_object_added_or_removed), self, 0);
+          G_CALLBACK (on_object_added), self, 0);
       g_signal_connect_object (self->om, "object-removed",
-          G_CALLBACK (on_object_added_or_removed), self, 0);
+          G_CALLBACK (on_object_removed), self, 0);
       g_signal_connect_object (self->om, "objects-changed",
           G_CALLBACK (on_objects_changed), self, 0);
       wp_object_activate (WP_OBJECT (self->om),
@@ -494,7 +611,7 @@ wp_permission_manager_deactivate (WpObject * object, WpObjectFeatures features)
   WpPermissionManager *self = WP_PERMISSION_MANAGER (object);
 
   self->pending_update = FALSE;
-  g_clear_object (&self->om);
+  clear_object_manager (self);
 
   wp_object_update_features (WP_OBJECT (self), 0, WP_OBJECT_FEATURES_ALL);
 }
@@ -507,7 +624,7 @@ wp_permission_manager_finalize (GObject * object)
   g_clear_pointer (&self->clients, g_ptr_array_unref);
   g_clear_pointer (&self->matches, g_hash_table_unref);
 
-  g_clear_object (&self->om);
+  clear_object_manager (self);
 
   G_OBJECT_CLASS (wp_permission_manager_parent_class)->finalize (object);
 }

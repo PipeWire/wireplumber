@@ -148,7 +148,9 @@ Each permission manager supports the following properties:
    grant specific permissions to objects matching the given constraints
 
 Permissions from all matching rules are combined, and objects that match no
-rule fall back to ``default_permissions``. See
+rule fall back to ``default_permissions``. Rules also match the streams of a
+node, against the stream properties; a matched stream gives its permissions to
+its ports and to its node. See
 :ref:`policies_client_access_pm` for the details.
 
 Going further

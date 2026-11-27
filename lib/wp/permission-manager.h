@@ -41,11 +41,11 @@ typedef struct _WpClient WpClient;
  * \ingroup wppermissionmanager
  * \param self the permission manager
  * \param client the client that will have its permissions updated
- * \param object the matched global
+ * \param object the matched global or stream
  * \param user_data the passed data
  */
 typedef guint32 (*WpPermissionMatchCallback) (WpPermissionManager *self,
-    WpClient *client, WpGlobalProxy *object, gpointer user_data);
+    WpClient *client, WpObject *object, gpointer user_data);
 
 WP_API
 WpPermissionManager * wp_permission_manager_new (WpCore * core);

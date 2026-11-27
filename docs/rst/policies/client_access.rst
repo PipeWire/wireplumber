@@ -229,7 +229,8 @@ Three kinds of match are available:
        everywhere else in the configuration, with a ``set-permissions`` action
        whose value is a permission string. The constraints are evaluated
        against both the object's global properties and, for PipeWire objects,
-       its full property list.
+       its full property list. For streams, they are evaluated against the
+       stream properties.
    * - Interest match with a callback
      - A :ref:`WpObjectInterest <lua_object_interest_api>` plus a function that
        is called with the permission manager, the client and the matched
@@ -251,12 +252,21 @@ global objects. To build the permission list for a client it then:
    ``PW_ID_CORE`` entry if core permissions were set explicitly;
 #. walks every global object and evaluates every match against it, emitting an
    entry for each match that applies;
+#. walks every stream and evaluates every match against it, emitting an entry
+   for each of its ports and for its node for each match that applies;
 #. merges entries that refer to the same object id by OR-ing their permission
    bits together.
 
 Because the merge is a bitwise OR, the order in which matches were added does
 not affect the result. An object that no match applies to gets no entry of its
-own and therefore falls under the default permissions.
+own and therefore falls under the default permissions. This includes the ports
+of a matched node: they only get an entry of their own when their stream is
+matched.
+
+The entries emitted for a stream are merged with those of matches on its node
+or ports. Since the merge is a bitwise OR, a match on a node or port can only
+grant more permissions than its stream does, never fewer; to deny access to
+some ports of a node, do not match the stream they belong to.
 
 The list is then pushed to every attached client.
 

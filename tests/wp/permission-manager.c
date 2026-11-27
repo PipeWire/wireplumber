@@ -134,6 +134,113 @@ test_permission_manager_default (TestFixture * f, gconstpointer data)
   g_assert_cmphex (get_permissions (f, sm_id), ==, PW_PERM_R | PW_PERM_X);
 }
 
+static WpNode *
+create_stream_node (TestFixture * f, const gchar * name, const gchar * role)
+{
+  WpNode *node = wp_node_new_from_factory (f->base.core, "adapter",
+      wp_properties_new (
+          "factory.name", "audiotestsrc",
+          "media.class", "Audio/Source",
+          "node.name", name,
+          "media.role", role,
+          NULL));
+  g_assert_nonnull (node);
+  test_object_activate (&f->base, WP_OBJECT (node),
+      WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
+
+  /* adapter nodes have no ports until a PortConfig is set */
+  wp_pipewire_object_set_param (WP_PIPEWIRE_OBJECT (node), "PortConfig", 0,
+      wp_spa_pod_new_object ("Spa:Pod:Object:Param:PortConfig", "PortConfig",
+          "direction", "K", "Output",
+          "mode", "K", "convert",
+          NULL));
+  sync_core (f);
+  return node;
+}
+
+static guint32
+get_node_port_id (TestFixture * f, guint32 node_id)
+{
+  g_autoptr (WpObjectManager) om = wp_object_manager_new (f->base.core);
+  g_autoptr (WpPort) port = NULL;
+
+  wp_object_manager_add_interest (om, WP_TYPE_PORT,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "node.id", "=u", node_id, NULL);
+  wp_object_manager_request_object_features (om, WP_TYPE_PORT,
+      WP_PROXY_FEATURE_BOUND);
+  test_ensure_object_manager_is_installed (om, f->base.loop);
+  port = wp_object_manager_lookup (om, WP_TYPE_PORT, NULL);
+  g_assert_nonnull (port);
+  return wp_proxy_get_bound_id (WP_PROXY (port));
+}
+
+static void
+test_permission_manager_stream (TestFixture * f, gconstpointer data)
+{
+  g_autoptr (WpNode) camera = NULL;
+  g_autoptr (WpNode) other = NULL;
+  g_autoptr (WpStreamManager) sm = NULL;
+  g_autoptr (WpPermissionManager) pm = NULL;
+  guint32 camera_id, camera_port_id, other_id, other_port_id;
+
+  {
+    g_autoptr (WpTestServerLocker) lock =
+        wp_test_server_locker_new (&f->base.server);
+
+    g_assert_cmpint (pw_context_add_spa_lib (f->base.server.context,
+            "audiotestsrc", "audiotestsrc/libspa-audiotestsrc"), ==, 0);
+    if (!test_is_spa_lib_installed (&f->base, "audiotestsrc")) {
+      g_test_skip ("The pipewire audiotestsrc factory was not found");
+      return;
+    }
+    g_assert_nonnull (pw_context_load_module (f->base.server.context,
+            "libpipewire-module-adapter", NULL, NULL));
+  }
+
+  camera = create_stream_node (f, "Test Camera", "Camera");
+  other = create_stream_node (f, "Test Other", "Screen");
+  camera_id = wp_proxy_get_bound_id (WP_PROXY (camera));
+  other_id = wp_proxy_get_bound_id (WP_PROXY (other));
+  camera_port_id = get_node_port_id (f, camera_id);
+  other_port_id = get_node_port_id (f, other_id);
+
+  /* create the streams of both nodes */
+  sm = wp_stream_manager_new (f->base.core);
+  test_object_activate (&f->base, WP_OBJECT (sm), WP_OBJECT_FEATURES_ALL);
+
+  /* hide everything, like the camera portal does */
+  wp_client_update_permissions (f->client, 2,
+      PW_ID_ANY, 0, PW_ID_CORE, PW_PERM_ALL);
+  sync_core (f);
+
+  /* only the camera stream is of interest */
+  pm = wp_permission_manager_new (f->base.core);
+  wp_permission_manager_set_default_permissions (pm, PW_PERM_INVALID);
+  if (data) {
+    wp_permission_manager_add_rules_match (pm, wp_spa_json_new_from_string (
+        "[{ matches = [{ media.role = Camera }] "
+        "actions = { set-permissions = \"rx\" } }]"));
+  } else {
+    wp_permission_manager_add_interest_match_simple (pm, PW_PERM_R | PW_PERM_X,
+        wp_object_interest_new (WP_TYPE_STREAM,
+            WP_CONSTRAINT_TYPE_WP_PROPERTY, "media.role", "=s", "Camera",
+            NULL));
+  }
+  test_object_activate (&f->base, WP_OBJECT (pm), WP_OBJECT_FEATURES_ALL);
+
+  wp_client_attach_permission_manager (f->client, pm);
+  sync_core (f);
+
+  /* the camera stream ports and node get the permissions */
+  g_assert_cmphex (get_permissions (f, camera_id), ==, PW_PERM_R | PW_PERM_X);
+  g_assert_cmphex (get_permissions (f, camera_port_id), ==,
+      PW_PERM_R | PW_PERM_X);
+
+  /* the other stream is left untouched */
+  g_assert_cmphex (get_permissions (f, other_id), ==, 0);
+  g_assert_cmphex (get_permissions (f, other_port_id), ==, 0);
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -147,6 +254,15 @@ main (gint argc, gchar *argv[])
   g_test_add ("/wp/permission-manager/default", TestFixture, NULL,
       test_permission_manager_setup,
       test_permission_manager_default,
+      test_permission_manager_teardown);
+  g_test_add ("/wp/permission-manager/stream-interest", TestFixture, NULL,
+      test_permission_manager_setup,
+      test_permission_manager_stream,
+      test_permission_manager_teardown);
+  g_test_add ("/wp/permission-manager/stream-rules", TestFixture,
+      GINT_TO_POINTER (TRUE),
+      test_permission_manager_setup,
+      test_permission_manager_stream,
       test_permission_manager_teardown);
 
   return g_test_run ();
