@@ -74,6 +74,10 @@ AsyncEventHook {
             properties["api.bluez5.address"],
             properties["api.bluez5.connection"]))
 
+        -- Store the device even if it is not connected, so that its settings
+        -- are kept while BlueZ connects its profiles
+        monitor:store_managed_object (id, device)
+
         -- Deactivate the device and stop processing if connection is not 'connected'
         if properties["api.bluez5.connection"] ~= "connected" then
           log:info (monitor, "Not activating device " .. properties["device.name"])
@@ -93,9 +97,6 @@ AsyncEventHook {
           end
 
           log:info (monitor, "Activated SPA device " .. properties["device.name"])
-
-          -- Store the device as managed object in the monitor
-          monitor:store_managed_object (id, device)
 
           -- Push event to create loopbacks if needed*/
           local e = source:call ("create-event", "create-bluez-device-loopback-node", device, nil)
