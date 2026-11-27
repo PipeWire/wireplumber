@@ -21,152 +21,168 @@ struct _HookData
 {
   struct spa_list link;
   WpEventHook *hook;
-  GPtrArray *dependencies;
+  size_t n_dependencies; /* number of yet unsatisfied dependencies */
+  guint first_dependent; /* index of first dependent in the list of all dependencies */
 };
 
-static inline HookData *
-hook_data_new (WpEventHook * hook)
-{
-  HookData *hook_data = g_new0 (HookData, 1);
-  spa_list_init (&hook_data->link);
-  hook_data->hook = g_object_ref (hook);
-  hook_data->dependencies = g_ptr_array_new ();
-  return hook_data;
-}
+typedef struct _HookDependency HookDependency;
+struct _HookDependency {
+  /* `from` must run before `to` */
+  HookData *from;
+  HookData *to;
+};
 
-static void
-hook_data_free (HookData *self)
+static int
+hook_dependency_compare (gconstpointer a, gconstpointer b)
 {
-  g_clear_object (&self->hook);
-  g_clear_pointer (&self->dependencies, g_ptr_array_unref);
-  g_free (self);
-}
+  const HookDependency *x = a, *y = b;
 
-static inline void
-record_dependency (struct spa_list *list, const gchar *target,
-    const gchar *dependency)
-{
-  HookData *hook_data;
-  spa_list_for_each (hook_data, list, link) {
-    if (g_pattern_match_simple (target, wp_event_hook_get_name (hook_data->hook))) {
-      g_ptr_array_insert (hook_data->dependencies, -1, (gchar *) dependency);
-      break;
-    }
-  }
-}
+  if ((uintptr_t) x->from < (uintptr_t) y->from)
+    return -1;
+  if ((uintptr_t) x->from > (uintptr_t) y->from)
+    return +1;
 
-static inline gboolean
-hook_exists_in (const gchar *hook_name, struct spa_list *list)
-{
-  HookData *hook_data;
-  if (!spa_list_is_empty (list)) {
-    spa_list_for_each (hook_data, list, link) {
-      if (g_pattern_match_simple (hook_name, wp_event_hook_get_name (hook_data->hook))) {
-        return TRUE;
-      }
-    }
-  }
-  return FALSE;
+  return 0;
 }
 
 static gboolean
 sort_hooks (GPtrArray *hooks)
 {
-  struct spa_list collected, result, remaining;
-  HookData *sorted_hook_data = NULL;
+  g_autoptr (GArray) all_deps = g_array_new (FALSE, FALSE, sizeof (HookDependency));
+  g_autoptr (GArray) hook_datas = g_array_new (FALSE, FALSE, sizeof (HookData));
 
-  spa_list_init (&collected);
-  spa_list_init (&result);
-  spa_list_init (&remaining);
-
+  g_array_set_size (hook_datas, hooks->len);
   for (guint i = 0; i < hooks->len; i++) {
-    WpEventHook *hook = g_ptr_array_index (hooks, i);
-    HookData *hook_data = hook_data_new (hook);
+    g_array_index (hook_datas, HookData, i) = (HookData) {
+      .hook = g_ptr_array_index (hooks, i),
+      .n_dependencies = 0,
+      .first_dependent = G_MAXUINT,
+    };
+  }
 
-    /* record "after" dependencies directly */
-    const gchar * const * strv =
+  /* record dependencies */
+
+  for (guint i = 0; i < hook_datas->len; i++) {
+    HookData *hook_data = &g_array_index (hook_datas, HookData, i);
+
+    const gchar * const * before =
+        wp_event_hook_get_runs_before_hooks (hook_data->hook);
+    if (before) {
+      for (; *before; before++) {
+        g_autoptr (GPatternSpec) pat = g_pattern_spec_new (*before);
+
+        for (guint j = 0; j < hook_datas->len; j++) {
+          if (j == i)
+            continue;
+
+          HookData *dep_hook_data = &g_array_index (hook_datas, HookData, j);
+          if (!g_pattern_match_string (pat, wp_event_hook_get_name (dep_hook_data->hook)))
+            continue;
+
+          g_array_append_vals (all_deps, &(HookDependency) {
+            .from = hook_data,
+            .to = dep_hook_data,
+          }, 1);
+          dep_hook_data->n_dependencies += 1;
+
+          wp_debug ("adding '%s' -> '%s' dependency: %zu",
+            wp_event_hook_get_name (hook_data->hook),
+            wp_event_hook_get_name (dep_hook_data->hook),
+            dep_hook_data->n_dependencies);
+        }
+      }
+    }
+
+    const gchar * const * after =
         wp_event_hook_get_runs_after_hooks (hook_data->hook);
-    while (strv && *strv) {
-      g_ptr_array_insert (hook_data->dependencies, -1, (gchar *) *strv);
-      strv++;
-    }
+    if (after) {
+      for (; *after; after++) {
+        g_autoptr (GPatternSpec) pat = g_pattern_spec_new (*after);
 
-    spa_list_append (&collected, &hook_data->link);
-  }
+        for (guint j = 0; j < hook_datas->len; j++) {
+          if (j == i)
+            continue;
 
-  if (!spa_list_is_empty (&collected)) {
-    HookData *hook_data;
+          HookData *dep_hook_data = &g_array_index (hook_datas, HookData, j);
+          if (!g_pattern_match_string (pat, wp_event_hook_get_name (dep_hook_data->hook)))
+            continue;
 
-    /* convert "before" dependencies into "after" dependencies */
-    spa_list_for_each (hook_data, &collected, link) {
-      const gchar * const * strv =
-          wp_event_hook_get_runs_before_hooks (hook_data->hook);
-      while (strv && *strv) {
-        /* record hook_data->hook as a dependency of the *strv hook */
-        record_dependency (&collected, *strv,
-            wp_event_hook_get_name (hook_data->hook));
-        strv++;
-      }
-    }
+          g_array_append_vals (all_deps, &(HookDependency) {
+            .from = dep_hook_data,
+            .to = hook_data,
+          }, 1);
+          hook_data->n_dependencies += 1;
 
-    /* sort */
-    while (!spa_list_is_empty (&collected)) {
-      gboolean made_progress = FALSE;
-
-      /* examine each hook to see if its dependencies are satisfied in the
-         result list; if yes, then append it to the result too */
-      spa_list_consume (hook_data, &collected, link) {
-        guint deps_satisfied = 0;
-
-        spa_list_remove (&hook_data->link);
-
-        for (guint i = 0; i < hook_data->dependencies->len; i++) {
-          const gchar *dep = g_ptr_array_index (hook_data->dependencies, i);
-          /* if the dependency is already in the sorted result list or if
-             it doesn't exist at all, we consider it satisfied */
-          if (hook_exists_in (dep, &result) ||
-              !(hook_exists_in (dep, &collected) ||
-                hook_exists_in (dep, &remaining))) {
-            deps_satisfied++;
-          }
+          wp_debug ("adding '%s' -> '%s' dependency: %zu",
+            wp_event_hook_get_name (dep_hook_data->hook),
+            wp_event_hook_get_name (hook_data->hook),
+            hook_data->n_dependencies);
         }
-
-        if (deps_satisfied == hook_data->dependencies->len) {
-          spa_list_append (&result, &hook_data->link);
-          made_progress = TRUE;
-        } else {
-          spa_list_append (&remaining, &hook_data->link);
-        }
-      }
-
-      if (made_progress) {
-        /* run again with the remaining hooks */
-        spa_list_insert_list (&collected, &remaining);
-        spa_list_init (&remaining);
-      }
-      else if (!spa_list_is_empty (&remaining)) {
-        /* if we did not make any progress towards growing the result list,
-           it means the dependencies cannot be satisfied because of circles */
-        spa_list_consume (hook_data, &result, link) {
-          spa_list_remove (&hook_data->link);
-          hook_data_free (hook_data);
-        }
-        spa_list_consume (hook_data, &remaining, link) {
-          spa_list_remove (&hook_data->link);
-          hook_data_free (hook_data);
-        }
-        return FALSE;
       }
     }
   }
 
-  /* clear hooks and add the sorted ones */
-  g_ptr_array_set_size (hooks, 0);
-  spa_list_consume (sorted_hook_data, &result, link) {
-    spa_list_remove (&sorted_hook_data->link);
-    g_ptr_array_add (hooks, g_object_ref (sorted_hook_data->hook));
-    hook_data_free (sorted_hook_data);
+  /* sort */
+
+  struct spa_list queue = SPA_LIST_INIT (&queue);
+  struct spa_list final = SPA_LIST_INIT (&final);
+
+  g_array_sort (all_deps, hook_dependency_compare);
+
+  for (guint i = 0; i < all_deps->len; i++) {
+    HookDependency *d = &g_array_index (all_deps, HookDependency, i);
+    if (d->from->first_dependent == G_MAXUINT)
+      d->from->first_dependent = i;
   }
+
+  for (guint i = 0; i < hook_datas->len; i++) {
+    HookData *hook_data = &g_array_index (hook_datas, HookData, i);
+    if (hook_data->n_dependencies == 0)
+      spa_list_append (&queue, &hook_data->link);
+  }
+
+  HookData *hook_data;
+  size_t n_processed = 0;
+
+  spa_list_consume (hook_data, &queue, link) {
+    WpEventHook *hook = hook_data->hook;
+
+    spa_list_remove (&hook_data->link);
+    spa_list_append (&final, &hook_data->link);
+    n_processed += 1;
+
+    wp_debug ("#%zu: %p:%s", n_processed, hook, wp_event_hook_get_name (hook));
+
+    for (guint i = hook_data->first_dependent; i < all_deps->len; i++) {
+      const HookDependency *d = &g_array_index (all_deps, HookDependency, i);
+      if (d->from != hook_data)
+        break;
+
+      HookData *dep_hook_data = d->to;
+      WpEventHook *dep_hook = dep_hook_data->hook;
+
+      wp_debug ("removing '%s' -> '%s' dependency: %zu",
+          wp_event_hook_get_name (hook),
+          wp_event_hook_get_name (dep_hook),
+          dep_hook_data->n_dependencies);
+
+      g_assert (dep_hook_data->n_dependencies > 0);
+      if (--dep_hook_data->n_dependencies == 0) {
+        spa_list_append (&queue, &dep_hook_data->link);
+        wp_debug ("queueing hook: %s", wp_event_hook_get_name (dep_hook));
+      }
+    }
+  }
+
+  g_assert (n_processed <= hooks->len);
+  if (n_processed != hooks->len)
+    return FALSE;
+
+  gpointer *p = hooks->pdata;
+  spa_list_for_each (hook_data, &final, link)
+    *p++ = hook_data->hook;
+
+  g_assert (p == hooks->pdata + hooks->len);
 
   return TRUE;
 }
