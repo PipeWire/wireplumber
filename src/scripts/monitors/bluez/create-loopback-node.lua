@@ -93,7 +93,6 @@ SimpleEventHook {
     local source = event:get_source ()
     local spa_device = event:get_subject ()
 
-    local device_id = spa_device["bound-id"]
     local props = spa_device.properties
     local device_name = props ["device.name"]
 
@@ -117,7 +116,7 @@ SimpleEventHook {
         -- Create source loopback
         local source_loopback = spa_device:get_managed_object (LOOPBACK_SOURCE_ID)
         if source_loopback == nil and has_headset_profile then
-          source_loopback = CreateDeviceLoopbackSource (props, device_id)
+          source_loopback = CreateDeviceLoopbackSource (props, spa_device["bound-id"])
           spa_device:store_managed_object(LOOPBACK_SOURCE_ID, source_loopback)
           log:debug (spa_device, "created loopback source for BT device: " .. device_name)
         end
@@ -137,7 +136,7 @@ SimpleEventHook {
           -- Create source loopback
           local source_loopback = spa_device:get_managed_object (LOOPBACK_SOURCE_ID)
           if source_loopback == nil and has_headset_profile then
-            source_loopback = CreateDeviceLoopbackSource (props, device_id)
+            source_loopback = CreateDeviceLoopbackSource (props, spa_device["bound-id"])
             spa_device:store_managed_object(LOOPBACK_SOURCE_ID, source_loopback)
             log:debug (spa_device, "created loopback source for BT device: " .. device_name)
           end
