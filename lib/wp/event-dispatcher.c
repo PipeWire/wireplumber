@@ -560,6 +560,9 @@ wp_event_dispatcher_unregister_hook (WpEventDispatcher * self,
   while (g_hash_table_iter_next (&iter, NULL, &value)) {
     GPtrArray *defined_hooks = value;
     g_ptr_array_remove (defined_hooks, hook);
+
+    if (defined_hooks->len == 0)
+      g_hash_table_iter_remove (&iter);
   }
   g_ptr_array_remove (self->undefined_hooks, hook);
 }
