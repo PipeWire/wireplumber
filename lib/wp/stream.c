@@ -2248,7 +2248,9 @@ wp_audio_stream_is_compatible (WpStream *stream, WpStream *other_stream,
     WpSpaPod *pod = g_ptr_array_index (self->supported_enc_formats, i);
     for (guint j = 0; j < other->supported_enc_formats->len; j++) {
       WpSpaPod *other_pod = g_ptr_array_index (other->supported_enc_formats, j);
-      if (wp_spa_pod_filter (pod, other_pod))
+      g_autoptr (WpSpaPod) intersection = wp_spa_pod_filter (pod, other_pod);
+
+      if (intersection)
         return TRUE;
     }
   }
