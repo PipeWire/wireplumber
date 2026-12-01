@@ -80,7 +80,7 @@ static DynamicCondition *
 dynamic_condition_new (WpSpaJson *match_json, GClosure *closure)
 {
   DynamicCondition *self = g_new0 (DynamicCondition, 1);
-  self->match_json = match_json ? wp_spa_json_ref (match_json) : NULL;
+  self->match_json = match_json;
   self->closure = closure ? g_closure_ref (closure) : NULL;
   return self;
 }
@@ -109,7 +109,7 @@ dynamic_rule_new (WpObjectInterest *match_interest, WpSpaJson *match_json,
 {
   DynamicRule *self = g_new0 (DynamicRule, 1);
   self->id = get_next_rule_id ();
-  self->match_json = match_json ? wp_spa_json_ref (match_json) : NULL;
+  self->match_json = match_json;
   self->match_interest = match_interest ?
       wp_object_interest_ref (match_interest) : NULL;
   self->actions = actions ? wp_spa_json_ref (actions) : NULL;
