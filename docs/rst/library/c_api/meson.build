@@ -32,6 +32,7 @@ sphinx_files += files(
   'properties_api.rst',
   'proxy_api.rst',
   'registry_api.rst',
+  'rules_api.rst',
   'settings_api.rst',
   'spa_device_api.rst',
   'spa_json_api.rst',

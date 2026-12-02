@@ -154,6 +154,13 @@ test(
 )
 
 test(
+  'wp/rules',
+  executable('test-rules', 'rules.c',
+      dependencies: common_deps),
+  env: common_env,
+)
+
+test(
   'wp/dynamic-rules',
   executable('test-dynamic-rules', 'dynamic-rules.c',
       dependencies: common_deps),
