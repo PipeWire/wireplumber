@@ -699,6 +699,30 @@ test_object_interest_constraint_matches (TestFixture * f, gconstpointer data)
 }
 
 static void
+test_object_interest_constraint_regex (TestFixture * f,
+    gconstpointer data)
+{
+  g_autoptr (WpObjectInterest) i = NULL;
+
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "^to+a.t$", NULL);
+  TEST_EXPECT_MATCH (i);
+
+  /* unanchored, like JSON rules */
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "as", NULL);
+  TEST_EXPECT_MATCH (i);
+
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "(egg|bread)", NULL);
+  TEST_EXPECT_NO_MATCH (i);
+
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "^oast", NULL);
+  TEST_EXPECT_NO_MATCH (i);
+}
+
+static void
 test_object_interest_constraint_present_absent (TestFixture * f,
     gconstpointer data)
 {
@@ -823,6 +847,9 @@ test_object_interest_validate (TestFixture * f, gconstpointer data)
   i = wp_object_interest_new (WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "#", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "/", NULL);
+  TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* value given for verb that doesn't require it */
   i = wp_object_interest_new (WP_TYPE_NODE,
@@ -852,6 +879,14 @@ test_object_interest_validate (TestFixture * f, gconstpointer data)
   TEST_EXPECT_VALIDATION_ERROR (i);
   i = wp_object_interest_new (WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "c(bb)", TRUE, FALSE, NULL);
+  TEST_EXPECT_VALIDATION_ERROR (i);
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "/i", 10, NULL);
+  TEST_EXPECT_VALIDATION_ERROR (i);
+
+  /* invalid regular expression */
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "node.name", "/s", "(alsa", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
   i = wp_object_interest_new (WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "~(ss)", "0", "20", NULL);
@@ -909,6 +944,12 @@ main (int argc, char *argv[])
       TestFixture, NULL,
       test_object_interest_setup,
       test_object_interest_constraint_matches,
+      test_object_interest_teardown);
+
+  g_test_add ("/wp/object-interest/regex",
+      TestFixture, NULL,
+      test_object_interest_setup,
+      test_object_interest_constraint_regex,
       test_object_interest_teardown);
 
   g_test_add ("/wp/object-interest/present-absent",

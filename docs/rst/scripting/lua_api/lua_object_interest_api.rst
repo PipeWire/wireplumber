@@ -129,6 +129,9 @@ Examples of constraints:
    Constraint { "node.name", "matches", "v4l2_input*" }
    Constraint { "format.dsp", "#", "*mono audio*" }
 
+   -- POSIX extended regular expression, like the "~" values of JSON rules
+   Constraint { "node.name", "regex", "^alsa_output\\..*" }
+
    -- matches either "default" or "settings" as a possible value for "metadata.name"
    Constraint { "metadata.name", "in-list", "default", "settings" }
 

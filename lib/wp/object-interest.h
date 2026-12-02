@@ -57,6 +57,10 @@ typedef enum {
   WP_CONSTRAINT_VERB_IS_PRESENT = '+',
   /*! the subject property must not exist */
   WP_CONSTRAINT_VERB_IS_ABSENT = '-',
+  /*! the subject's value must match the POSIX extended regular expression
+   *  specified in the constraint's value
+   *  \since 0.6.0 */
+  WP_CONSTRAINT_VERB_REGEX = '/',
 } WpConstraintVerb;
 
 /*!

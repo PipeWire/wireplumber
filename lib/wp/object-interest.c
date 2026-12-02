@@ -15,6 +15,7 @@
 #include "error.h"
 
 #include <pipewire/pipewire.h>
+#include <regex.h>
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-object-interest")
 
@@ -38,6 +39,7 @@ struct constraint
   gchar subject_type; /* a basic GVariantType as a single char */
   gchar *subject;
   GVariant *value;
+  regex_t *regex; /* compiled value of WP_CONSTRAINT_VERB_REGEX */
 };
 
 struct _WpObjectInterest
@@ -69,6 +71,7 @@ G_DEFINE_BOXED_TYPE (WpObjectInterest, wp_object_interest,
  *     - `c`: WP_CONSTRAINT_VERB_IN_LIST
  *     - `~`: WP_CONSTRAINT_VERB_IN_RANGE
  *     - `#`: WP_CONSTRAINT_VERB_MATCHES
+ *     - `/`: WP_CONSTRAINT_VERB_REGEX
  *     - `+`: WP_CONSTRAINT_VERB_IS_PRESENT
  *     - `-`: WP_CONSTRAINT_VERB_IS_ABSENT
  *  - the rest of the characters are interpreted as a GVariant format string,
@@ -201,6 +204,10 @@ wp_object_interest_new_type (GType gtype)
  *  - WP_CONSTRAINT_VERB_MATCHES: \a value must be a string that defines a
  *    pattern usable with GPatternSpec If the \a subject value matches this
  *    pattern, the constraint is satisfied
+ *  - WP_CONSTRAINT_VERB_REGEX: \a value must be a string that defines
+ *    a POSIX extended regular expression, like the `~` values of JSON rules.
+ *    If the \a subject value matches this regular expression anywhere, the
+ *    constraint is satisfied
  *
  * In case the type of the \a subject value is not the same type as the one
  * requested by the type of the \a value, the \a subject value is converted.
@@ -240,6 +247,7 @@ wp_object_interest_add_constraint (WpObjectInterest * self,
   c->subject_type = '\0';
   c->subject = g_strdup (subject);
   c->value = value ? g_variant_ref_sink (value) : NULL;
+  c->regex = NULL;
 
   /* mark as invalid to force validation */
   self->valid = FALSE;
@@ -268,6 +276,10 @@ wp_object_interest_free (WpObjectInterest * self)
   pw_array_for_each (c, &self->constraints) {
     g_clear_pointer (&c->subject, g_free);
     g_clear_pointer (&c->value, g_variant_unref);
+    if (c->regex) {
+      regfree (c->regex);
+      g_clear_pointer (&c->regex, g_free);
+    }
   }
   pw_array_clear (&self->constraints);
   g_slice_free (WpObjectInterest, self);
@@ -352,6 +364,7 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
       case WP_CONSTRAINT_VERB_IN_LIST:
       case WP_CONSTRAINT_VERB_IN_RANGE:
       case WP_CONSTRAINT_VERB_MATCHES:
+      case WP_CONSTRAINT_VERB_REGEX:
         if (!c->value) {
           g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
               "verb %d (%c) requires a value", c->verb, (gchar) c->verb);
@@ -498,6 +511,29 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
         }
 
         break;
+      case WP_CONSTRAINT_VERB_REGEX:
+        if (!g_variant_type_equal (value_type, G_VARIANT_TYPE_STRING)) {
+          g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
+              "WP_CONSTRAINT_VERB_REGEX requires a string GVariant"
+              " (actual type was '%s')", g_variant_get_type_string (c->value));
+          return FALSE;
+        }
+
+        if (!c->regex) {
+          g_autofree regex_t *regex = g_new0 (regex_t, 1);
+          const gchar *pattern = g_variant_get_string (c->value, NULL);
+          int res = regcomp (regex, pattern, REG_EXTENDED | REG_NOSUB);
+          if (res != 0) {
+            gchar msg[256];
+            regerror (res, regex, msg, sizeof (msg));
+            g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
+                "invalid regular expression '%s': %s", pattern, msg);
+            return FALSE;
+          }
+          c->regex = g_steal_pointer (&regex);
+        }
+
+        break;
       case WP_CONSTRAINT_VERB_IS_PRESENT:
       case WP_CONSTRAINT_VERB_IS_ABSENT:
         break;
@@ -615,6 +651,22 @@ constraint_verb_matches (gchar subj_type, const GValue * subj_val,
       g_return_val_if_reached (FALSE);
   }
   return TRUE;
+}
+
+static inline gboolean
+constraint_verb_regex (gchar subj_type, const GValue * subj_val,
+    regex_t * regex)
+{
+  switch (subj_type) {
+    case 's': {
+      const gchar *subj_str = g_value_get_string (subj_val);
+      if (!subj_str)
+        return FALSE;
+      return regexec (regex, subj_str, 0, NULL, 0) == 0;
+    }
+    default:
+      g_return_val_if_reached (FALSE);
+  }
 }
 
 static inline gboolean
@@ -866,6 +918,11 @@ wp_object_interest_matches_full (WpObjectInterest * self,
       case WP_CONSTRAINT_VERB_MATCHES:
         if (!exists ||
             !constraint_verb_matches (c->subject_type, &value, c->value))
+          result &= ~(1 << c->type);
+        break;
+      case WP_CONSTRAINT_VERB_REGEX:
+        if (!exists ||
+            !constraint_verb_regex (c->subject_type, &value, c->regex))
           result &= ~(1 << c->type);
         break;
       case WP_CONSTRAINT_VERB_IN_LIST:
