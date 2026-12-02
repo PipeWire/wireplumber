@@ -66,31 +66,30 @@ get_next_rule_id (void)
 }
 
 typedef struct {
-  WpSpaJson *match_json;
+  GPtrArray *interests;
   GClosure *closure;
 } DynamicCondition;
 
 static void
 dynamic_condition_free (DynamicCondition *self)
 {
-  g_clear_pointer (&self->match_json, wp_spa_json_unref);
+  g_clear_pointer (&self->interests, g_ptr_array_unref);
   g_clear_pointer (&self->closure, g_closure_unref);
   g_free (self);
 }
 
 static DynamicCondition *
-dynamic_condition_new (WpSpaJson *match_json, GClosure *closure)
+dynamic_condition_new (GPtrArray *interests, GClosure *closure)
 {
   DynamicCondition *self = g_new0 (DynamicCondition, 1);
-  self->match_json = match_json;
+  self->interests = interests;
   self->closure = closure ? g_closure_ref (closure) : NULL;
   return self;
 }
 
 typedef struct {
   guint32 id;
-  WpSpaJson *match_json;
-  WpObjectInterest *match_interest;
+  GPtrArray *interests;
   WpSpaJson *actions;
   GPtrArray *conditions;
 } DynamicRule;
@@ -98,22 +97,18 @@ typedef struct {
 static void
 dynamic_rule_free (DynamicRule *self)
 {
-  g_clear_pointer (&self->match_json, wp_spa_json_unref);
-  g_clear_pointer (&self->match_interest, wp_object_interest_unref);
+  g_clear_pointer (&self->interests, g_ptr_array_unref);
   g_clear_pointer (&self->actions, wp_spa_json_unref);
   g_clear_pointer (&self->conditions, g_ptr_array_unref);
   g_free (self);
 }
 
 static DynamicRule *
-dynamic_rule_new (WpObjectInterest *match_interest, WpSpaJson *match_json,
-    WpSpaJson *actions)
+dynamic_rule_new (GPtrArray *interests, WpSpaJson *actions)
 {
   DynamicRule *self = g_new0 (DynamicRule, 1);
   self->id = get_next_rule_id ();
-  self->match_json = match_json;
-  self->match_interest = match_interest ?
-      wp_object_interest_ref (match_interest) : NULL;
+  self->interests = interests;
   self->actions = actions ? wp_spa_json_ref (actions) : NULL;
   self->conditions = g_ptr_array_new_with_free_func (
       (GDestroyNotify) dynamic_condition_free);
@@ -199,47 +194,54 @@ wp_dynamic_rules_activate_get_next_step (WpObject *object,
   return STEP_LOAD;
 }
 
-static WpSpaJson *
-build_match_rules (WpSpaJson *matches_json,
-    WpSpaJson *actions_json)
+/* the objects of a JSON matches array are OR'ed, so each one is an interest */
+static GPtrArray *
+parse_matches (WpSpaJson *matches_json, GError **error)
 {
-  g_autoptr (WpSpaJsonBuilder) ab = NULL;
-  g_autoptr (WpSpaJsonBuilder) ob = NULL;
-  g_autoptr (WpSpaJson) rule_json = NULL;
+  g_autoptr (GPtrArray) interests = NULL;
+  g_autoptr (WpIterator) it = NULL;
+  g_auto (GValue) item = G_VALUE_INIT;
 
-  ab = wp_spa_json_builder_new_array ();
+  if (!wp_spa_json_is_array (matches_json)) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "'matches' must be an array");
+    return NULL;
+  }
 
-  ob = wp_spa_json_builder_new_object ();
-  wp_spa_json_builder_add_property (ob, "matches");
-  wp_spa_json_builder_add_json (ob, matches_json);
-  wp_spa_json_builder_add_property (ob, "actions");
-  wp_spa_json_builder_add_json (ob, actions_json);
-  rule_json = wp_spa_json_builder_end (ob);
+  interests = g_ptr_array_new_with_free_func (
+      (GDestroyNotify) wp_object_interest_unref);
+  it = wp_spa_json_new_iterator (matches_json);
+  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+    WpObjectInterest *interest =
+        wp_json_utils_match_to_interest (g_value_get_boxed (&item), error);
+    if (!interest)
+      return NULL;
+    g_ptr_array_add (interests, interest);
+  }
 
-  wp_spa_json_builder_add_json (ab, rule_json);
-
-  return wp_spa_json_builder_end (ab);
+  return g_steal_pointer (&interests);
 }
 
 static DynamicCondition *
-parse_condition (WpSpaJson *cond_json)
+parse_condition (WpSpaJson *cond_json, GError **error)
 {
   g_autoptr (WpSpaJson) matches_json = NULL;
-  DynamicCondition *cond = NULL;
-  g_autoptr (WpSpaJson) check_actions = NULL;
+  GPtrArray *interests;
 
-  if (!wp_spa_json_object_get (cond_json,
-      "matches", "J", &matches_json,
-      NULL))
+  if (!wp_spa_json_is_object (cond_json) ||
+      !wp_spa_json_object_get (cond_json,
+        "matches", "J", &matches_json,
+        NULL)) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "a condition needs 'matches'");
+    return NULL;
+  }
+
+  interests = parse_matches (matches_json, error);
+  if (!interests)
     return NULL;
 
-  /* This built-in action will allow us to easily check if a condition is
-   * satisfied or not by re-using the wp_json_utils_match_rules() API */
-  check_actions = wp_spa_json_new_object ("_check", "b", TRUE, NULL);
-
-  cond = dynamic_condition_new (build_match_rules (matches_json, check_actions),
-      NULL);
-  return cond;
+  return dynamic_condition_new (interests, NULL);
 }
 
 static DynamicCondition *
@@ -260,6 +262,8 @@ parse_single_rule (WpDynamicRules *self, WpSpaJson *rule_json)
   g_autoptr (WpSpaJson) matches_json = NULL;
   g_autoptr (WpSpaJson) actions_json = NULL;
   g_autoptr (WpSpaJson) conditions_json = NULL;
+  g_autoptr (GError) error = NULL;
+  GPtrArray *interests;
   DynamicRule *rule = NULL;
 
   /* Make sure rule is properly formed */
@@ -278,8 +282,12 @@ parse_single_rule (WpDynamicRules *self, WpSpaJson *rule_json)
       NULL);
 
   /* Create the rule */
-  rule = dynamic_rule_new (NULL,
-      build_match_rules (matches_json, actions_json), actions_json);
+  interests = parse_matches (matches_json, &error);
+  if (!interests) {
+    wp_warning_object (self, "skipping malformed rule: %s", error->message);
+    return NULL;
+  }
+  rule = dynamic_rule_new (interests, actions_json);
 
   /* Parse the conditions and add them to the rule */
   if (conditions_json && wp_spa_json_is_array (conditions_json)) {
@@ -289,9 +297,14 @@ parse_single_rule (WpDynamicRules *self, WpSpaJson *rule_json)
     cit = wp_spa_json_new_iterator (conditions_json);
     for (; wp_iterator_next (cit, &citem); g_value_unset (&citem)) {
       WpSpaJson *cond_json = g_value_get_boxed (&citem);
-      DynamicCondition *cond = parse_condition (cond_json);
-      if (cond)
-        g_ptr_array_add (rule->conditions, cond);
+      DynamicCondition *cond = parse_condition (cond_json, &error);
+      if (!cond) {
+        wp_warning_object (self, "skipping malformed rule: %s",
+            error->message);
+        dynamic_rule_free (rule);
+        return NULL;
+      }
+      g_ptr_array_add (rule->conditions, cond);
     }
   }
 
@@ -311,58 +324,13 @@ get_or_create_rule_state (WpDynamicRules *self, WpObject *obj)
 }
 
 static gboolean
-condition_check_cb (gpointer data, const gchar *action, WpSpaJson *value,
-    GError **error)
-{
-  if (g_str_equal (action, "_check")) {
-    gboolean check_val = FALSE;
-    if (wp_spa_json_is_boolean (value) &&
-        wp_spa_json_parse_boolean (value, &check_val))
-      *(gboolean *) data = check_val;
-  }
-
-  return TRUE;
-}
-
-static gboolean
-any_match_check_cb (gpointer data, const gchar *action, WpSpaJson *value,
-    GError **error)
-{
-  *(gboolean *) data = TRUE;
-
-  /* Stop after first, we only need to know it matched at least once */
-  return FALSE;
-}
-
-static gboolean
-rules_match_properties (WpSpaJson *rules, WpProperties *props)
-{
-  gboolean matched = FALSE;
-  g_return_val_if_fail (props, FALSE);
-  wp_json_utils_match_rules (rules, props, any_match_check_cb, &matched, NULL);
-  return matched;
-}
-
-static gboolean
 condition_is_satisfied (WpDynamicRules *self, DynamicCondition *cond)
 {
-  g_autoptr (WpIterator) it = NULL;
-  g_auto (GValue) val = G_VALUE_INIT;
-
-  it = wp_object_manager_new_iterator (self->condition_om);
-  for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
-    WpGlobalProxy *obj = g_value_get_object (&val);
-    g_autoptr (WpProperties) props = NULL;
-    gboolean found = FALSE;
-
-    if (WP_IS_PIPEWIRE_OBJECT (obj))
-      props = wp_pipewire_object_get_properties (WP_PIPEWIRE_OBJECT (obj));
-    else
-      props = wp_global_proxy_get_global_properties (obj);
-
-    wp_json_utils_match_rules (cond->match_json, props, condition_check_cb,
-          &found, NULL);
-    if (found)
+  for (guint i = 0; i < cond->interests->len; i++) {
+    WpObjectInterest *interest = g_ptr_array_index (cond->interests, i);
+    g_autoptr (GObject) obj = wp_object_manager_lookup_full (
+        self->condition_om, wp_object_interest_ref (interest));
+    if (obj)
       return TRUE;
   }
 
@@ -398,12 +366,15 @@ condition_closure_is_satisfied (WpDynamicRules *self, DynamicCondition *cond,
 }
 
 static gboolean
-rule_matches_subject (DynamicRule *rule, WpObject *subject,
-    WpProperties *props)
+rule_matches_subject (DynamicRule *rule, WpObject *subject)
 {
-  if (rule->match_interest)
-    return wp_object_interest_matches (rule->match_interest, subject);
-  return rules_match_properties (rule->match_json, props);
+  for (guint i = 0; i < rule->interests->len; i++) {
+    if (wp_object_interest_matches (g_ptr_array_index (rule->interests, i),
+            subject))
+      return TRUE;
+  }
+
+  return FALSE;
 }
 
 static gboolean
@@ -413,7 +384,7 @@ rule_conditions_satisfied (WpDynamicRules *self, DynamicRule *rule,
   /* Check all conditions on the rule; all must be satisfied */
   for (guint i = 0; i < rule->conditions->len; i++) {
     DynamicCondition *cond = g_ptr_array_index (rule->conditions, i);
-    if (cond->match_json && !condition_is_satisfied (self, cond))
+    if (cond->interests && !condition_is_satisfied (self, cond))
       return FALSE;
     if (cond->closure && !condition_closure_is_satisfied (self, cond, subject))
       return FALSE;
@@ -453,29 +424,15 @@ emit_actions (WpDynamicRules *self, guint rule_id, WpObject *subject,
   }
 }
 
-static WpProperties *
-get_subject_properties (WpObject *obj)
-{
-  if (WP_IS_STREAM (obj))
-    return wp_stream_get_properties (WP_STREAM (obj));
-  if (WP_IS_PIPEWIRE_OBJECT (obj))
-    return wp_pipewire_object_get_properties (WP_PIPEWIRE_OBJECT (obj));
-  return wp_global_proxy_get_global_properties (WP_GLOBAL_PROXY (obj));
-}
-
 static void
 evaluate_object (WpDynamicRules *self, WpObject *obj)
 {
   GArray *rule_state;
-  g_autoptr (WpProperties) props = NULL;
 
   /* Get state */
   rule_state = get_or_create_rule_state (self, obj);
   if (rule_state->len < self->rules->len)
     g_array_set_size (rule_state, self->rules->len);
-
-  /* Get the properties */
-  props = get_subject_properties (obj);
 
   /* Check if the object matches the rules and conditions */
   for (guint i = 0; i < self->rules->len; i++) {
@@ -486,7 +443,7 @@ evaluate_object (WpDynamicRules *self, WpObject *obj)
     gboolean new_satisfied;
 
     if (prev == WP_RULES_CONDITION_STATE_UNMATCHED &&
-      !rule_matches_subject (rule, obj, props))
+      !rule_matches_subject (rule, obj))
       continue;
 
     new_satisfied = rule_conditions_satisfied (self, rule, obj);
@@ -728,6 +685,7 @@ wp_dynamic_rules_add_condition_rule_closure (WpDynamicRules *self,
     WpObjectInterest *matches, WpSpaJson *actions, GClosure *closure)
 {
   g_autoptr (GClosure) c = closure;
+  GPtrArray *interests;
   DynamicRule *rule;
   guint32 id;
 
@@ -743,7 +701,10 @@ wp_dynamic_rules_add_condition_rule_closure (WpDynamicRules *self,
   if (G_CLOSURE_NEEDS_MARSHAL (c))
     g_closure_set_marshal (c, g_cclosure_marshal_generic);
 
-  rule = dynamic_rule_new (matches, NULL, actions);
+  interests = g_ptr_array_new_with_free_func (
+      (GDestroyNotify) wp_object_interest_unref);
+  g_ptr_array_add (interests, wp_object_interest_ref (matches));
+  rule = dynamic_rule_new (interests, actions);
   id = rule->id;
   if (id == SPA_ID_INVALID) {
     dynamic_rule_free (rule);
