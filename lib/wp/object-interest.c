@@ -14,6 +14,7 @@
 #include "event-dispatcher.h"
 #include "log.h"
 #include "error.h"
+#include "private/registry.h"
 
 #include <pipewire/pipewire.h>
 #include <regex.h>
@@ -31,6 +32,9 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-object-interest")
  * properties. An object "matches" the interest if it is of the specified
  * GType (either the same type or a descendant of it) and all the constraints
  * are satisfied.
+ *
+ * An interest can also constrain the globals that an object refers to, such as
+ * the node of a port; see wp_object_interest_add_associated().
  */
 
 struct constraint
@@ -43,6 +47,12 @@ struct constraint
   regex_t *regex; /* compiled value of WP_CONSTRAINT_VERB_REGEX */
 };
 
+struct associated
+{
+  gchar *key;
+  WpObjectInterest *interest;
+};
+
 struct _WpObjectInterest
 {
   grefcount ref;
@@ -50,6 +60,7 @@ struct _WpObjectInterest
   gboolean valid;
   GType gtype;
   struct pw_array constraints;
+  struct pw_array associated;
 };
 
 G_DEFINE_BOXED_TYPE (WpObjectInterest, wp_object_interest,
@@ -180,6 +191,7 @@ wp_object_interest_new_type (WpCore * core, GType gtype)
   g_ref_count_init (&self->ref);
   self->gtype = gtype;
   pw_array_init (&self->constraints, sizeof (struct constraint));
+  pw_array_init (&self->associated, sizeof (struct associated));
   g_weak_ref_init (&self->core, core);
   return self;
 }
@@ -266,6 +278,90 @@ wp_object_interest_add_constraint (WpObjectInterest * self,
   self->valid = FALSE;
 }
 
+static gboolean
+interest_contains (WpObjectInterest * self, WpObjectInterest * other)
+{
+  struct associated *a;
+
+  if (self == other)
+    return TRUE;
+  pw_array_for_each (a, &self->associated) {
+    if (interest_contains (a->interest, other))
+      return TRUE;
+  }
+  return FALSE;
+}
+
+/*!
+ * \brief Adds a constraint on a global that the matched objects refer to.
+ *
+ * An object matches only if the value of its \a key global property is the
+ * id of a global that matches \a interest. For example, this interest matches
+ * the input ports of all Audio/Sink nodes:
+ * \code
+ * interest = wp_object_interest_new (core, WP_TYPE_PORT,
+ *     WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "port.direction", "=s", "in",
+ *     NULL);
+ * wp_object_interest_add_associated (interest, "node.id",
+ *     wp_object_interest_new (NULL, WP_TYPE_NODE,
+ *         WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "media.class", "=s", "Audio/Sink",
+ *         NULL));
+ * \endcode
+ *
+ * An interest can have several associations, and an object must match all of
+ * them.
+ *
+ * The referred global is looked up on the core that \a self was created with,
+ * so this fails if \a self has no core.
+ *
+ * The referred global is only checked on its global properties. So
+ * \a interest must be for a WpGlobalProxy type, and its constraints must be
+ * of type WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY or
+ * WP_CONSTRAINT_TYPE_WP_PROPERTY. wp_object_interest_validate() checks this.
+ *
+ * \a interest can have associations of its own, but must not contain
+ * \a self.
+ *
+ * Objects without global properties never match. Streams use the global
+ * properties of their node.
+ *
+ * \ingroup wpobjectinterest
+ * \since 0.6.0
+ * \param self the object interest
+ * \param key the global property of the matched objects that holds the id of
+ *   the global they refer to, e.g. "node.id" for ports
+ * \param interest (transfer full): the interest that the referred global must
+ *   match
+ * \returns TRUE if the association was added, FALSE if \a self has no core
+ */
+gboolean
+wp_object_interest_add_associated (WpObjectInterest * self,
+    const gchar * key, WpObjectInterest * interest)
+{
+  g_autoptr (WpObjectInterest) other = interest;
+  g_autoptr (WpCore) core = NULL;
+  struct associated *a;
+
+  g_return_val_if_fail (self != NULL, FALSE);
+  g_return_val_if_fail (key != NULL, FALSE);
+  g_return_val_if_fail (interest != NULL, FALSE);
+  /* a cycle would make matching recurse forever */
+  g_return_val_if_fail (!interest_contains (interest, self), FALSE);
+
+  core = g_weak_ref_get (&self->core);
+  if (!core)
+    return FALSE;
+
+  a = pw_array_add (&self->associated, sizeof (struct associated));
+  g_return_val_if_fail (a != NULL, FALSE);
+  a->key = g_strdup (key);
+  a->interest = g_steal_pointer (&other);
+
+  /* mark as invalid to force validation */
+  self->valid = FALSE;
+  return TRUE;
+}
+
 /*!
  * \brief Increases the reference count of an object interest
  * \ingroup wpobjectinterest
@@ -283,6 +379,7 @@ static void
 wp_object_interest_free (WpObjectInterest * self)
 {
   struct constraint *c;
+  struct associated *a;
 
   g_return_if_fail (self != NULL);
 
@@ -295,6 +392,12 @@ wp_object_interest_free (WpObjectInterest * self)
     }
   }
   pw_array_clear (&self->constraints);
+
+  pw_array_for_each (a, &self->associated) {
+    g_clear_pointer (&a->key, g_free);
+    g_clear_pointer (&a->interest, wp_object_interest_unref);
+  }
+  pw_array_clear (&self->associated);
   g_weak_ref_clear (&self->core);
   g_slice_free (WpObjectInterest, self);
 }
@@ -311,6 +414,39 @@ wp_object_interest_unref (WpObjectInterest * self)
 {
   if (g_ref_count_dec (&self->ref))
     wp_object_interest_free (self);
+}
+
+static gboolean
+validate_associated (WpObjectInterest * self, GError ** error)
+{
+  struct associated *a;
+
+  pw_array_for_each (a, &self->associated) {
+    struct constraint *c;
+
+    if (!g_type_is_a (a->interest->gtype, WP_TYPE_GLOBAL_PROXY)) {
+      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
+          "type '%s' cannot be associated with '%s'",
+          g_type_name (a->interest->gtype), g_type_name (self->gtype));
+      return FALSE;
+    }
+
+    /* the referred globals are checked only on their global properties */
+    pw_array_for_each (c, &a->interest->constraints) {
+      if (c->type != WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY &&
+          c->type != WP_CONSTRAINT_TYPE_WP_PROPERTY) {
+        g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
+            "constraint on '%s' of the associated interest on '%s' must be "
+            "on a global property", c->subject, a->key);
+        return FALSE;
+      }
+    }
+
+    if (!wp_object_interest_validate (a->interest, error))
+      return FALSE;
+  }
+
+  return TRUE;
 }
 
 /*!
@@ -561,6 +697,9 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
       c->subject_type = *g_variant_type_peek_string (value_type);
   }
 
+  if (!validate_associated (self, error))
+    return FALSE;
+
   return (self->valid = TRUE);
 }
 
@@ -768,56 +907,8 @@ find_wp_property_props (const gchar * subject, WpProperties * wp_props,
   return pw_global_props;
 }
 
-/*!
- * \brief A low-level version of wp_object_interest_matches().
- *
- * In this version, the object's type is directly given in \a object_type and
- * is not inferred from the \a object. \a object is only used to check for
- * constraints against GObject properties.
- *
- * \a pw_props and \a pw_global_props are used to check constraints against
- * PipeWire object properties and global properties, respectively.
- *
- * \a object, \a pw_props and \a pw_global_props may be NULL, but in case there
- * are any constraints that require them, the match will fail.
- * As a special case, if \a object is not NULL and is a subclass of WpProxy,
- * then \a pw_props and \a pw_global_props, if required, will be internally
- * retrieved from \a object by calling wp_pipewire_object_get_properties() and
- * wp_global_proxy_get_global_properties() respectively.
- * If \a object is a WpStream, they are retrieved from the stream's node
- * instead, and constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked
- * against the properties returned by wp_stream_get_properties().
- *
- * Constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked against the
- * first of the WirePlumber, PipeWire and global properties that has the
- * subject, in this order.
- *
- * When \a flags contains WP_INTEREST_MATCH_FLAGS_CHECK_ALL, all the constraints
- * are checked and the returned value contains accurate information about which
- * types of constraints have failed to match, if any. When this flag is not
- * present, this function returns after the first failure has been encountered.
- * This means that the returned flags set will contain all but one flag, which
- * will indicate the kind of constraint that failed (more could have failed,
- * but they are not checked...)
- *
- * \ingroup wpobjectinterest
- * \param self the object interest
- * \param flags flags to alter the behavior of this function
- * \param object_type the type to be checked against the interest's type
- * \param object (type GObject)(transfer none)(nullable): the object to be used for
- *   checking constraints of type WP_CONSTRAINT_TYPE_G_PROPERTY and
- *   WP_CONSTRAINT_TYPE_WP_PROPERTY
- * \param pw_props (transfer none)(nullable): the properties to be used for
- *   checking constraints of type WP_CONSTRAINT_TYPE_PW_PROPERTY
- * \param pw_global_props (transfer none)(nullable): the properties to be used for
- *   checking constraints of type WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY
- * \returns flags that indicate which components of the interest match.
- *   WP_INTEREST_MATCH_ALL indicates a fully successful match; any other
- *   combination indicates a failure on the component(s) that do not appear on
- *   the flag set
- */
-WpInterestMatch
-wp_object_interest_matches_full (WpObjectInterest * self,
+static WpInterestMatch
+match_constraints (WpObjectInterest * self,
     WpInterestMatchFlags flags, GType object_type, gpointer object,
     WpProperties * pw_props, WpProperties * pw_global_props)
 {
@@ -826,16 +917,7 @@ wp_object_interest_matches_full (WpObjectInterest * self,
   g_autoptr (WpProperties) global_props = NULL;
   g_autoptr (WpProperties) wp_props = NULL;
   g_autoptr (WpNode) node = NULL;
-  g_autoptr (GError) error = NULL;
   struct constraint *c;
-
-  g_return_val_if_fail (self != NULL, WP_INTEREST_MATCH_NONE);
-
-  if (G_UNLIKELY (!wp_object_interest_validate (self, &error))) {
-    wp_critical_boxed (WP_TYPE_OBJECT_INTEREST, self, "validation failed: %s",
-        error->message);
-    return WP_INTEREST_MATCH_NONE;
-  }
 
   /* check if the GType matches */
   if (!g_type_is_a (object_type, self->gtype))
@@ -984,6 +1066,118 @@ wp_object_interest_matches_full (WpObjectInterest * self,
         g_return_val_if_reached (WP_INTEREST_MATCH_NONE);
     }
   }
+  return result;
+}
+
+/* checks that the global with the id in the \a key global property matches */
+static gboolean
+match_associated (WpObjectInterest * self, struct associated * a,
+    WpProperties * pw_global_props)
+{
+  g_autoptr (WpCore) core = g_weak_ref_get (&self->core);
+  WpGlobal *global = NULL;
+  guint32 id;
+
+  if (core && spa_atou32 (wp_properties_get (pw_global_props, a->key), &id, 10))
+    global = wp_registry_find_global (wp_core_get_registry (core), id);
+
+  return global && wp_object_interest_matches_full (a->interest, 0,
+      global->type, NULL, NULL, global->properties) == WP_INTEREST_MATCH_ALL;
+}
+
+/*!
+ * \brief A low-level version of wp_object_interest_matches().
+ *
+ * In this version, the object's type is directly given in \a object_type and
+ * is not inferred from the \a object. \a object is only used to check for
+ * constraints against GObject properties.
+ *
+ * \a pw_props and \a pw_global_props are used to check constraints against
+ * PipeWire object properties and global properties, respectively.
+ *
+ * \a object, \a pw_props and \a pw_global_props may be NULL, but in case there
+ * are any constraints that require them, the match will fail.
+ * As a special case, if \a object is not NULL and is a subclass of WpProxy,
+ * then \a pw_props and \a pw_global_props, if required, will be internally
+ * retrieved from \a object by calling wp_pipewire_object_get_properties() and
+ * wp_global_proxy_get_global_properties() respectively.
+ * If \a object is a WpStream, they are retrieved from the stream's node
+ * instead, and constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked
+ * against the properties returned by wp_stream_get_properties().
+ *
+ * Constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked against the
+ * first of the WirePlumber, PipeWire and global properties that has the
+ * subject, in this order.
+ *
+ * If \a self has associations (see wp_object_interest_add_associated()), they
+ * are checked on the global properties of the object, and a failure is
+ * reported as a mismatch of WP_INTEREST_MATCH_PW_GLOBAL_PROPERTIES.
+ *
+ * When \a flags contains WP_INTEREST_MATCH_FLAGS_CHECK_ALL, all the constraints
+ * are checked and the returned value contains accurate information about which
+ * types of constraints have failed to match, if any. When this flag is not
+ * present, this function returns after the first failure has been encountered.
+ * This means that the returned flags set will contain all but one flag, which
+ * will indicate the kind of constraint that failed (more could have failed,
+ * but they are not checked...)
+ *
+ * \ingroup wpobjectinterest
+ * \param self the object interest
+ * \param flags flags to alter the behavior of this function
+ * \param object_type the type to be checked against the interest's type
+ * \param object (type GObject)(transfer none)(nullable): the object to be used for
+ *   checking constraints of type WP_CONSTRAINT_TYPE_G_PROPERTY and
+ *   WP_CONSTRAINT_TYPE_WP_PROPERTY
+ * \param pw_props (transfer none)(nullable): the properties to be used for
+ *   checking constraints of type WP_CONSTRAINT_TYPE_PW_PROPERTY
+ * \param pw_global_props (transfer none)(nullable): the properties to be used for
+ *   checking constraints of type WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY
+ * \returns flags that indicate which components of the interest match.
+ *   WP_INTEREST_MATCH_ALL indicates a fully successful match; any other
+ *   combination indicates a failure on the component(s) that do not appear on
+ *   the flag set
+ */
+WpInterestMatch
+wp_object_interest_matches_full (WpObjectInterest * self,
+    WpInterestMatchFlags flags, GType object_type, gpointer object,
+    WpProperties * pw_props, WpProperties * pw_global_props)
+{
+  g_autoptr (GError) error = NULL;
+  g_autoptr (WpProperties) global_props = NULL;
+  g_autoptr (WpNode) node = NULL;
+  WpInterestMatch result;
+  struct associated *a;
+
+  g_return_val_if_fail (self != NULL, WP_INTEREST_MATCH_NONE);
+
+  if (G_UNLIKELY (!wp_object_interest_validate (self, &error))) {
+    wp_critical_boxed (WP_TYPE_OBJECT_INTEREST, self, "validation failed: %s",
+        error->message);
+    return WP_INTEREST_MATCH_NONE;
+  }
+
+  result = match_constraints (self, flags, object_type, object, pw_props,
+      pw_global_props);
+
+  if (self->associated.size == 0 ||
+      !(result & WP_INTEREST_MATCH_PW_GLOBAL_PROPERTIES) ||
+      (result != WP_INTEREST_MATCH_ALL &&
+          !(flags & WP_INTEREST_MATCH_FLAGS_CHECK_ALL)))
+    return result;
+
+  if (!pw_global_props && WP_IS_STREAM (object))
+    object = node = wp_stream_get_node (WP_STREAM (object));
+  if (!pw_global_props && WP_IS_GLOBAL_PROXY (object))
+    pw_global_props = global_props =
+        wp_global_proxy_get_global_properties (WP_GLOBAL_PROXY (object));
+
+  pw_array_for_each (a, &self->associated) {
+    if (!pw_global_props || !match_associated (self, a, pw_global_props)) {
+      result &= ~WP_INTEREST_MATCH_PW_GLOBAL_PROPERTIES;
+      break;
+    }
+  }
+
   return result;
 }
 

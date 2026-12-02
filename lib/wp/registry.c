@@ -367,6 +367,15 @@ wp_registry_destroy_global (WpRegistry * self, guint32 id)
     pw_registry_destroy (self->pw_registry, id);
 }
 
+/* returns (transfer none) the exposed global with the given id, or NULL */
+WpGlobal *
+wp_registry_find_global (WpRegistry * self, guint32 id)
+{
+  if (id < self->globals->len)
+    return g_ptr_array_index (self->globals, id);
+  return NULL;
+}
+
 /* removes our hooks from the pw_registry proxy and forgets about it; the
    hooks are zeroed, so that removing them again is a no-op */
 static void

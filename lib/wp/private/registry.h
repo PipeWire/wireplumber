@@ -48,6 +48,8 @@ void wp_registry_mark_feature_provided (WpRegistry * self,
 gboolean wp_registry_has_pending_globals (WpRegistry * self);
 void wp_registry_destroy_global (WpRegistry * self, guint32 id);
 
+WpGlobal * wp_registry_find_global (WpRegistry * self, guint32 id);
+
 
 /* global */
 
