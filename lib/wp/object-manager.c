@@ -127,6 +127,8 @@ struct _WpObjectManager
 
   gboolean registered;
   gboolean changed;
+  /* whether matching depends on globals that refer to the objects */
+  gboolean has_referenced;
   guint pending_objects;
   GSource *idle_source;
 };
@@ -339,6 +341,7 @@ wp_object_manager_add_interest_full (WpObjectManager *self,
     wp_object_interest_unref (interest);
     return;
   }
+  self->has_referenced |= wp_object_interest_has_referenced (interest);
   g_ptr_array_add (self->interests, interest);
 }
 
@@ -854,4 +857,52 @@ wp_object_manager_add_global (WpObjectManager * self, WpGlobal * global)
     wp_object_activate (WP_OBJECT (global->proxy), features, NULL,
         on_proxy_ready, g_object_ref (self));
   }
+}
+
+/*!
+ * \brief Checks the globals again after other globals were added or removed,
+ *   if the interests have referenced objects.
+ * \private
+ * \ingroup wpobjectmanager
+ * \param self the object manager
+ * \param removed TRUE to remove objects that no longer match, FALSE to add
+ *   globals that match now
+ * \note caller must also call wp_object_manager_maybe_objects_changed() after
+ * \returns FALSE if there are no interests with referenced objects
+ */
+gboolean
+wp_object_manager_recheck_referenced (WpObjectManager * self, gboolean removed)
+{
+  g_autoptr (WpCore) core = NULL;
+  WpRegistry *registry;
+
+  if (!self->has_referenced || !self->registered)
+    return FALSE;
+
+  if (removed) {
+    g_autoptr (GPtrArray) objects = g_ptr_array_copy (self->objects,
+        (GCopyFunc) g_object_ref, NULL);
+    g_ptr_array_set_free_func (objects, g_object_unref);
+
+    for (guint i = 0; i < objects->len; i++) {
+      GObject *object = g_ptr_array_index (objects, i);
+      if (WP_IS_GLOBAL_PROXY (object) &&
+          !wp_object_manager_is_interested_in_object (self, object))
+        wp_object_manager_rm_object (self, object);
+    }
+    return TRUE;
+  }
+
+  core = wp_object_get_core (WP_OBJECT (self));
+  if (!core)
+    return TRUE;
+  registry = wp_core_get_registry (core);
+
+  /* objects already being added are added once, by on_proxy_ready() */
+  for (guint id = 0; id < wp_registry_get_n_globals (registry); id++) {
+    WpGlobal *g = wp_registry_find_global (registry, id);
+    if (g && !(g->proxy && g_ptr_array_find (self->objects, g->proxy, NULL)))
+      wp_object_manager_add_global (self, g);
+  }
+  return TRUE;
 }

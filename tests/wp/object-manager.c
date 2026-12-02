@@ -296,6 +296,88 @@ test_om_interest_associated (TestFixture *f, gconstpointer user_data)
 }
 
 static void
+test_om_quit_loop (WpObjectManager *om, TestFixture *f)
+{
+  g_main_loop_quit (f->base.loop);
+}
+
+static void
+test_om_interest_has_referenced (TestFixture *f, gconstpointer user_data)
+{
+  g_autoptr (WpObjectInterest) interest = NULL;
+  g_autoptr (WpObjectInterest) node_interest = NULL;
+
+  /* associated objects only */
+  interest = wp_object_interest_new_type (f->base.core, WP_TYPE_PORT);
+  g_assert_false (wp_object_interest_has_referenced (interest));
+  g_assert_true (wp_object_interest_add_associated (interest, "node.id",
+      wp_object_interest_new_type (NULL, WP_TYPE_NODE)));
+  g_assert_false (wp_object_interest_has_referenced (interest));
+  g_clear_pointer (&interest, wp_object_interest_unref);
+
+  /* referenced objects of an associated interest */
+  node_interest = wp_object_interest_new_type (f->base.core, WP_TYPE_NODE);
+  g_assert_true (wp_object_interest_add_referenced (node_interest,
+      "link.input.node", wp_object_interest_new_type (NULL, WP_TYPE_LINK)));
+  interest = wp_object_interest_new_type (f->base.core, WP_TYPE_PORT);
+  g_assert_true (wp_object_interest_add_associated (interest, "node.id",
+      g_steal_pointer (&node_interest)));
+  g_assert_true (wp_object_interest_has_referenced (interest));
+}
+
+static void
+test_om_interest_referenced (TestFixture *f, gconstpointer user_data)
+{
+  g_autoptr (WpNode) node = NULL;
+  g_autoptr (WpObjectManager) om = NULL;
+  g_autoptr (WpClient) client = NULL;
+  WpObjectInterest *interest;
+
+  /* load modules on the server side */
+  {
+    g_autoptr (WpTestServerLocker) lock =
+        wp_test_server_locker_new (&f->base.server);
+
+    g_assert_cmpint (pw_context_add_spa_lib (f->base.server.context,
+            "audiotestsrc", "audiotestsrc/libspa-audiotestsrc"), ==, 0);
+    if (!test_is_spa_lib_installed (&f->base, "audiotestsrc")) {
+      g_test_skip ("The pipewire audiotestsrc factory was not found");
+      return;
+    }
+    g_assert_nonnull (pw_context_load_module (f->base.server.context,
+            "libpipewire-module-spa-node-factory", NULL, NULL));
+  }
+
+  /* the clients that own a node */
+  om = wp_object_manager_new (f->base.core);
+  interest = wp_object_interest_new_type (f->base.core, WP_TYPE_CLIENT);
+  wp_object_interest_add_referenced (interest, "client.id",
+      wp_object_interest_new_type (NULL, WP_TYPE_NODE));
+  wp_object_manager_add_interest_full (om, interest);
+  test_ensure_object_manager_is_installed (om, f->base.loop);
+  g_assert_cmpuint (wp_object_manager_get_n_objects (om), ==, 0);
+
+  g_signal_connect (om, "objects-changed", G_CALLBACK (test_om_quit_loop), f);
+
+  /* the client starts matching when the node appears after it */
+  node = test_create_node (f, "audiotestsrc", "Test Source");
+  g_main_loop_run (f->base.loop);
+  g_assert_cmpuint (wp_object_manager_get_n_objects (om), ==, 1);
+
+  client = wp_object_manager_lookup (om, WP_TYPE_CLIENT,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "object.id", "=u",
+      wp_connection_get_own_bound_id (
+          wp_core_get_connection (f->base.client_core)),
+      NULL);
+  g_assert_nonnull (client);
+
+  /* and stops matching when the node is removed */
+  g_clear_object (&node);
+  g_main_loop_run (f->base.loop);
+  g_assert_cmpuint (wp_object_manager_get_n_objects (om), ==, 0);
+}
+
+static void
 test_om_interest_associated_validate (TestFixture *f, gconstpointer user_data)
 {
   g_autoptr (WpObjectInterest) interest = NULL;
@@ -412,6 +494,10 @@ main (gint argc, gchar *argv[])
       test_om_setup, test_om_interest_on_pw_props, test_om_teardown);
   g_test_add ("/wp/om/interest-associated", TestFixture, NULL,
       test_om_setup, test_om_interest_associated, test_om_teardown);
+  g_test_add ("/wp/om/interest-has-referenced", TestFixture, NULL,
+      test_om_setup, test_om_interest_has_referenced, test_om_teardown);
+  g_test_add ("/wp/om/interest-referenced", TestFixture, NULL,
+      test_om_setup, test_om_interest_referenced, test_om_teardown);
   g_test_add ("/wp/om/interest-associated-validate", TestFixture, NULL,
       test_om_setup, test_om_interest_associated_validate, test_om_teardown);
   g_test_add ("/wp/om/iterate-remove", TestFixture, NULL,

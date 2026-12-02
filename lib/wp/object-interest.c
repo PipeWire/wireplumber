@@ -34,7 +34,9 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-object-interest")
  * are satisfied.
  *
  * An interest can also constrain the globals that an object refers to, such as
- * the node of a port; see wp_object_interest_add_associated().
+ * the node of a port, or the globals that refer to it, such as the links of a
+ * port; see wp_object_interest_add_associated() and
+ * wp_object_interest_add_referenced().
  */
 
 struct constraint
@@ -51,6 +53,7 @@ struct associated
 {
   gchar *key;
   WpObjectInterest *interest;
+  gboolean referenced;
 };
 
 struct _WpObjectInterest
@@ -292,6 +295,35 @@ interest_contains (WpObjectInterest * self, WpObjectInterest * other)
   return FALSE;
 }
 
+static gboolean
+add_association (WpObjectInterest * self, const gchar * key,
+    WpObjectInterest * interest, gboolean referenced)
+{
+  g_autoptr (WpObjectInterest) other = interest;
+  g_autoptr (WpCore) core = NULL;
+  struct associated *a;
+
+  g_return_val_if_fail (self != NULL, FALSE);
+  g_return_val_if_fail (key != NULL, FALSE);
+  g_return_val_if_fail (interest != NULL, FALSE);
+  /* a cycle would make matching recurse forever */
+  g_return_val_if_fail (!interest_contains (interest, self), FALSE);
+
+  core = g_weak_ref_get (&self->core);
+  if (!core)
+    return FALSE;
+
+  a = pw_array_add (&self->associated, sizeof (struct associated));
+  g_return_val_if_fail (a != NULL, FALSE);
+  a->key = g_strdup (key);
+  a->interest = g_steal_pointer (&other);
+  a->referenced = referenced;
+
+  /* mark as invalid to force validation */
+  self->valid = FALSE;
+  return TRUE;
+}
+
 /*!
  * \brief Adds a constraint on a global that the matched objects refer to.
  *
@@ -338,28 +370,73 @@ gboolean
 wp_object_interest_add_associated (WpObjectInterest * self,
     const gchar * key, WpObjectInterest * interest)
 {
-  g_autoptr (WpObjectInterest) other = interest;
-  g_autoptr (WpCore) core = NULL;
+  return add_association (self, key, interest, FALSE);
+}
+
+/*!
+ * \brief Adds a constraint on a global that refers to the matched objects.
+ *
+ * An object matches only if there is a global that matches \a interest and
+ * whose \a key global property holds the id of the object. For example, this
+ * interest matches the input ports of all Audio/Sink nodes that are linked:
+ * \code
+ * interest = wp_object_interest_new (core, WP_TYPE_PORT,
+ *     WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "port.direction", "=s", "in",
+ *     NULL);
+ * wp_object_interest_add_associated (interest, "node.id",
+ *     wp_object_interest_new (NULL, WP_TYPE_NODE,
+ *         WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "media.class", "=s", "Audio/Sink",
+ *         NULL));
+ * wp_object_interest_add_referenced (interest, "link.input.port",
+ *     wp_object_interest_new_type (NULL, WP_TYPE_LINK));
+ * \endcode
+ *
+ * Whether an object matches depends on the globals that appear and disappear
+ * after it, so object managers check their objects again on those changes and
+ * emit WpObjectManager::object-added and WpObjectManager::object-removed
+ * accordingly. The rules of wp_object_interest_add_associated() about
+ * \a interest apply here as well.
+ *
+ * \ingroup wpobjectinterest
+ * \since 0.6.0
+ * \param self the object interest
+ * \param key the global property of the referring globals that holds the id
+ *   of the matched objects, e.g. "link.input.port" for ports
+ * \param interest (transfer full): the interest that the referring global must
+ *   match
+ * \returns TRUE if the association was added, FALSE if \a self has no core
+ */
+gboolean
+wp_object_interest_add_referenced (WpObjectInterest * self,
+    const gchar * key, WpObjectInterest * interest)
+{
+  return add_association (self, key, interest, TRUE);
+}
+
+/*!
+ * \brief Checks if the interest or any of its associated interests has
+ * constraints added with wp_object_interest_add_referenced().
+ *
+ * Whether an object matches such an interest depends on the globals that
+ * appear and disappear after it.
+ *
+ * \ingroup wpobjectinterest
+ * \since 0.6.0
+ * \param self the object interest
+ * \returns TRUE if \a self has referenced objects, FALSE otherwise
+ */
+gboolean
+wp_object_interest_has_referenced (WpObjectInterest * self)
+{
   struct associated *a;
 
   g_return_val_if_fail (self != NULL, FALSE);
-  g_return_val_if_fail (key != NULL, FALSE);
-  g_return_val_if_fail (interest != NULL, FALSE);
-  /* a cycle would make matching recurse forever */
-  g_return_val_if_fail (!interest_contains (interest, self), FALSE);
 
-  core = g_weak_ref_get (&self->core);
-  if (!core)
-    return FALSE;
-
-  a = pw_array_add (&self->associated, sizeof (struct associated));
-  g_return_val_if_fail (a != NULL, FALSE);
-  a->key = g_strdup (key);
-  a->interest = g_steal_pointer (&other);
-
-  /* mark as invalid to force validation */
-  self->valid = FALSE;
-  return TRUE;
+  pw_array_for_each (a, &self->associated) {
+    if (a->referenced || wp_object_interest_has_referenced (a->interest))
+      return TRUE;
+  }
+  return FALSE;
 }
 
 /*!
@@ -1069,20 +1146,44 @@ match_constraints (WpObjectInterest * self,
   return result;
 }
 
-/* checks that the global with the id in the \a key global property matches */
+static gboolean
+match_global (struct associated * a, WpGlobal * global)
+{
+  return global && wp_object_interest_matches_full (a->interest, 0,
+      global->type, NULL, NULL, global->properties) == WP_INTEREST_MATCH_ALL;
+}
+
+/* checks the global that the object refers to with a->key or, if referenced,
+   looks for a global that refers to the object with a->key */
 static gboolean
 match_associated (WpObjectInterest * self, struct associated * a,
     WpProperties * pw_global_props)
 {
   g_autoptr (WpCore) core = g_weak_ref_get (&self->core);
-  WpGlobal *global = NULL;
+  WpRegistry *registry;
+  const gchar *id_str;
   guint32 id;
 
-  if (core && spa_atou32 (wp_properties_get (pw_global_props, a->key), &id, 10))
-    global = wp_registry_find_global (wp_core_get_registry (core), id);
+  if (!core)
+    return FALSE;
+  registry = wp_core_get_registry (core);
 
-  return global && wp_object_interest_matches_full (a->interest, 0,
-      global->type, NULL, NULL, global->properties) == WP_INTEREST_MATCH_ALL;
+  if (!a->referenced) {
+    return spa_atou32 (wp_properties_get (pw_global_props, a->key), &id, 10) &&
+        match_global (a, wp_registry_find_global (registry, id));
+  }
+
+  id_str = wp_properties_get (pw_global_props, PW_KEY_OBJECT_ID);
+  if (!id_str)
+    return FALSE;
+
+  for (id = 0; id < wp_registry_get_n_globals (registry); id++) {
+    WpGlobal *global = wp_registry_find_global (registry, id);
+    if (global && !g_strcmp0 (wp_properties_get (global->properties, a->key),
+            id_str) && match_global (a, global))
+      return TRUE;
+  }
+  return FALSE;
 }
 
 /*!
@@ -1109,8 +1210,8 @@ match_associated (WpObjectInterest * self, struct associated * a,
  * first of the WirePlumber, PipeWire and global properties that has the
  * subject, in this order.
  *
- * If \a self has associations (see wp_object_interest_add_associated()), they
- * are checked on the global properties of the object, and a failure is
+ * If \a self has associations (see wp_object_interest_add_associated() and
+ * wp_object_interest_add_referenced()), they are checked on the global properties of the object, and a failure is
  * reported as a mismatch of WP_INTEREST_MATCH_PW_GLOBAL_PROPERTIES.
  *
  * When \a flags contains WP_INTEREST_MATCH_FLAGS_CHECK_ALL, all the constraints
@@ -1160,6 +1261,7 @@ wp_object_interest_matches_full (WpObjectInterest * self,
       pw_global_props);
 
   if (self->associated.size == 0 ||
+      !(result & WP_INTEREST_MATCH_GTYPE) ||
       !(result & WP_INTEREST_MATCH_PW_GLOBAL_PROPERTIES) ||
       (result != WP_INTEREST_MATCH_ALL &&
           !(flags & WP_INTEREST_MATCH_FLAGS_CHECK_ALL)))

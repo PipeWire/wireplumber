@@ -23,6 +23,9 @@ void wp_object_manager_rm_object (WpObjectManager * self, gpointer object);
 
 void wp_object_manager_add_global (WpObjectManager * self, WpGlobal * global);
 
+gboolean wp_object_manager_recheck_referenced (WpObjectManager * self,
+    gboolean removed);
+
 G_END_DECLS
 
 #endif

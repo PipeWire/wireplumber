@@ -138,6 +138,13 @@ gboolean wp_object_interest_add_associated (WpObjectInterest * self,
     const gchar * key, WpObjectInterest * interest);
 
 WP_API
+gboolean wp_object_interest_add_referenced (WpObjectInterest * self,
+    const gchar * key, WpObjectInterest * interest);
+
+WP_API
+gboolean wp_object_interest_has_referenced (WpObjectInterest * self);
+
+WP_API
 WpObjectInterest * wp_object_interest_ref (WpObjectInterest *self);
 
 WP_API

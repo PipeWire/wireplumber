@@ -177,6 +177,7 @@ registry_global_remove (void *data, uint32_t id)
 {
   WpRegistry *self = data;
   WpGlobal *global = NULL;
+  g_autoptr (GPtrArray) object_managers = NULL;
 
   if (id < self->globals->len)
     global = g_ptr_array_index (self->globals, id);
@@ -200,6 +201,14 @@ registry_global_remove (void *data, uint32_t id)
       "global removed:%u type:%s", id, g_type_name (global->type));
 
   wp_global_rm_flag (global, WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY);
+
+  /* objects may stop matching without the removed global */
+  object_managers = copy_object_managers (self);
+  for (guint i = 0; i < object_managers->len; i++) {
+    WpObjectManager *om = g_ptr_array_index (object_managers, i);
+    if (wp_object_manager_recheck_referenced (om, TRUE))
+      wp_object_manager_maybe_objects_changed (om);
+  }
 }
 
 static const struct pw_registry_events registry_events = {
@@ -376,6 +385,13 @@ wp_registry_find_global (WpRegistry * self, guint32 id)
   return NULL;
 }
 
+/* returns the size of the id space of wp_registry_find_global() */
+guint
+wp_registry_get_n_globals (WpRegistry * self)
+{
+  return self->globals->len;
+}
+
 /* removes our hooks from the pw_registry proxy and forgets about it; the
    hooks are zeroed, so that removing them again is a no-op */
 static void
@@ -512,6 +528,12 @@ expose_tmp_globals (WpCore *core)
   /* notify object managers */
   for (guint i = 0; i < object_managers->len; i++) {
     WpObjectManager *om = g_ptr_array_index (object_managers, i);
+
+    /* the new globals may also make older ones match */
+    if (wp_object_manager_recheck_referenced (om, FALSE)) {
+      wp_object_manager_maybe_objects_changed (om);
+      continue;
+    }
 
     for (guint i = 0; i < tmp_globals->len; i++) {
       WpGlobal *g = g_ptr_array_index (tmp_globals, i);
