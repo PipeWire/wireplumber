@@ -11,6 +11,7 @@
 
 #include "spa-json.h"
 #include "properties.h"
+#include "object-interest.h"
 
 G_BEGIN_DECLS
 
@@ -35,6 +36,10 @@ gint wp_json_utils_match_rules_update_properties (WpSpaJson *json, WpProperties 
 
 WP_API
 WpSpaJson * wp_json_utils_merge_containers (WpSpaJson * a, WpSpaJson * b);
+
+WP_API
+WpObjectInterest * wp_json_utils_match_to_interest (WpSpaJson * json,
+    GError ** error);
 
 G_END_DECLS
 

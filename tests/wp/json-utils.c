@@ -333,15 +333,254 @@ test_match_rules (void)
   }
 }
 
+/* An object with typed GObject properties; it is never activated */
+struct _WpTestObject
+{
+  WpObject parent;
+  gchar *name;
+  gint count;
+  gboolean enabled;
+};
+
+enum {
+  PROP_0,
+  PROP_NAME,
+  PROP_COUNT,
+  PROP_ENABLED,
+};
+
+G_DECLARE_FINAL_TYPE (WpTestObject, wp_test_object, WP, TEST_OBJECT, WpObject)
+G_DEFINE_TYPE (WpTestObject, wp_test_object, WP_TYPE_OBJECT)
+
+static void
+wp_test_object_init (WpTestObject * self)
+{
+}
+
+static void
+wp_test_object_deactivate (WpObject * object, WpObjectFeatures features)
+{
+}
+
+static void
+wp_test_object_finalize (GObject * object)
+{
+  g_free (WP_TEST_OBJECT (object)->name);
+  G_OBJECT_CLASS (wp_test_object_parent_class)->finalize (object);
+}
+
+static void
+wp_test_object_get_property (GObject * object, guint id, GValue * value,
+    GParamSpec * pspec)
+{
+  WpTestObject *self = WP_TEST_OBJECT (object);
+
+  switch (id) {
+  case PROP_NAME:
+    g_value_set_string (value, self->name);
+    break;
+  case PROP_COUNT:
+    g_value_set_int (value, self->count);
+    break;
+  case PROP_ENABLED:
+    g_value_set_boolean (value, self->enabled);
+    break;
+  default:
+    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
+  }
+}
+
+static void
+wp_test_object_set_property (GObject * object, guint id, const GValue * value,
+    GParamSpec * pspec)
+{
+  WpTestObject *self = WP_TEST_OBJECT (object);
+
+  switch (id) {
+  case PROP_NAME:
+    g_free (self->name);
+    self->name = g_value_dup_string (value);
+    break;
+  case PROP_COUNT:
+    self->count = g_value_get_int (value);
+    break;
+  case PROP_ENABLED:
+    self->enabled = g_value_get_boolean (value);
+    break;
+  default:
+    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, id, pspec);
+  }
+}
+
+static void
+wp_test_object_class_init (WpTestObjectClass * klass)
+{
+  GObjectClass *object_class = (GObjectClass *) klass;
+  WpObjectClass *wpobject_class = (WpObjectClass *) klass;
+
+  wpobject_class->deactivate = wp_test_object_deactivate;
+  object_class->finalize = wp_test_object_finalize;
+  object_class->get_property = wp_test_object_get_property;
+  object_class->set_property = wp_test_object_set_property;
+
+  g_object_class_install_property (object_class, PROP_NAME,
+      g_param_spec_string ("name", "name", "name", NULL,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (object_class, PROP_COUNT,
+      g_param_spec_int ("count", "count", "count", G_MININT, G_MAXINT, 0,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+  g_object_class_install_property (object_class, PROP_ENABLED,
+      g_param_spec_boolean ("enabled", "enabled", "enabled", FALSE,
+          G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS));
+}
+
+static WpObjectInterest *
+interest_from_json (const gchar * str, GError ** error)
+{
+  g_autoptr (WpSpaJson) json = wp_spa_json_new_from_string (str);
+  return wp_json_utils_match_to_interest (json, error);
+}
+
+static gboolean
+interest_matches_props (WpObjectInterest * i, WpProperties * props,
+    WpProperties * global_props)
+{
+  return wp_object_interest_matches_full (i, 0, WP_TYPE_NODE, NULL, props,
+      global_props) == WP_INTEREST_MATCH_ALL;
+}
+
+static void
+test_match_to_interest (void)
+{
+  g_autoptr (WpProperties) props = NULL;
+  g_autoptr (WpProperties) global_props = NULL;
+  g_autoptr (WpTestObject) object = NULL;
+  g_autoptr (WpObjectInterest) i = NULL;
+  g_autoptr (GError) error = NULL;
+
+  props = wp_properties_new (
+      "node.name", "alsa_output.pci-0000",
+      "media.class", "Audio/Sink",
+      "node.nick", "null",
+      "wp.custom", "x",
+      NULL);
+  global_props = wp_properties_new (
+      "node.name", "alsa_output.pci-0000",
+      "media.class", "Audio/Source",
+      "global.only", "g",
+      NULL);
+
+  i = interest_from_json ("{ @type = node, media.class = \"Audio/Sink\" }",
+      &error);
+  g_assert_no_error (error);
+  g_assert_true (interest_matches_props (i, props, global_props));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  /* keys match the PipeWire properties first, then the global ones */
+  i = interest_from_json ("{ media.class = \"Audio/Source\" }", &error);
+  g_assert_no_error (error);
+  g_assert_false (interest_matches_props (i, props, global_props));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  i = interest_from_json ("{ global.only = g }", &error);
+  g_assert_no_error (error);
+  g_assert_true (interest_matches_props (i, props, global_props));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  i = interest_from_json ("{ @wp.global.only = g }", &error);
+  g_assert_no_error (error);
+  g_assert_true (interest_matches_props (i, props, global_props));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  /* modifiers, all in one object */
+  i = interest_from_json ("{"
+      "  media.class = !Audio/Source"
+      "  node.name = \"~^alsa_output\\\\.\""
+      "  @pw.media.class = !~Source$"
+      "  media.role = null"
+      "  node.nick = !null"
+      "  @pw-global.node.name = ~^alsa_"
+      "  wp.custom = x"
+      "}", &error);
+  g_assert_no_error (error);
+  g_assert_true (interest_matches_props (i, props, global_props));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  /* quoted "null" is a string, not absence */
+  i = interest_from_json ("{ node.nick = \"null\" }", &error);
+  g_assert_no_error (error);
+  g_assert_true (interest_matches_props (i, props, global_props));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  i = interest_from_json ("{ @pw-global.media.class = ~Sink }", &error);
+  g_assert_no_error (error);
+  g_assert_false (interest_matches_props (i, props, global_props));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  /* typed GObject properties */
+  object = g_object_new (wp_test_object_get_type (),
+      "name", "toast", "count", -30, "enabled", TRUE, NULL);
+  i = interest_from_json ("{"
+      "  @type = TestObject"
+      "  @gobject.name = ~^to"
+      "  @gobject.count = -30"
+      "  @gobject.enabled = true"
+      "  @gobject.toast = null"
+      "}", &error);
+  g_assert_no_error (error);
+  g_assert_true (wp_object_interest_matches (i, object));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  i = interest_from_json ("{ @gobject.enabled = !true }", &error);
+  g_assert_no_error (error);
+  g_assert_false (wp_object_interest_matches (i, object));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  /* keys without a prefix never match GObject properties */
+  i = interest_from_json ("{ name = toast }", &error);
+  g_assert_no_error (error);
+  g_assert_false (wp_object_interest_matches (i, object));
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  /* errors */
+  i = interest_from_json ("[{ media.class = Audio/Sink }]", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT);
+  g_assert_null (i);
+  g_clear_error (&error);
+
+  /* empty objects never match in JSON rules */
+  i = interest_from_json ("{ }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT);
+  g_assert_null (i);
+  g_clear_error (&error);
+
+  i = interest_from_json ("{ @typo.media.class = Audio/Sink }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT);
+  g_assert_null (i);
+  g_clear_error (&error);
+
+  i = interest_from_json ("{ @type = nonexistent }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT);
+  g_assert_null (i);
+  g_clear_error (&error);
+
+  i = interest_from_json ("{ node.name = \"~(alsa\" }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT);
+  g_assert_null (i);
+  g_clear_error (&error);
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
   g_test_init (&argc, &argv, NULL);
-  g_log_set_writer_func (wp_log_writer_default, NULL, NULL);
+  wp_init (WP_INIT_ALL);
 
   g_test_add_func ("/wp/json-utils/match_rules_update_props",
       test_match_rules_update_properties);
   g_test_add_func ("/wp/json-utils/match_rules", test_match_rules);
+  g_test_add_func ("/wp/json-utils/match_to_interest",
+      test_match_to_interest);
 
   return g_test_run ();
 }

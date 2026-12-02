@@ -7,10 +7,13 @@
  */
 
 #include "json-utils.h"
+#include "object-interest.h"
+#include "object.h"
 #include "error.h"
 #include "log.h"
 
 #include <pipewire/pipewire.h>
+#include <spa/utils/json.h>
 #include <spa/utils/result.h>
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-json-utils")
@@ -291,4 +294,214 @@ wp_json_utils_merge_containers (WpSpaJson * a, WpSpaJson * b)
   else if (wp_spa_json_is_object (a) && wp_spa_json_is_object (b))
     return merge_json_objects (a, b);
   return NULL;
+}
+
+static GType
+json_match_parse_gtype (const gchar * str)
+{
+  g_autofree gchar *typestr = NULL;
+  GType res;
+
+  /* "node" -> "WpNode", otherwise the type name as is */
+  typestr = g_strdup_printf ("Wp%s", str);
+  typestr[2] = g_ascii_toupper (typestr[2]);
+  res = g_type_from_name (typestr);
+  return res != G_TYPE_INVALID ? res : g_type_from_name (str);
+}
+
+static gboolean
+json_match_add_constraint (WpObjectInterest * interest, const gchar * key,
+    WpSpaJson * value, GError ** error)
+{
+  WpConstraintType type = WP_CONSTRAINT_TYPE_WP_PROPERTY;
+  const gchar *subject = key;
+  g_autofree gchar *str = NULL;
+  g_autofree gchar *val = NULL;
+  gboolean parse_string = TRUE, negate = FALSE, regex = FALSE;
+  const gchar *rest;
+  gint len;
+  GVariant *variant;
+
+  /* parse the value and its modifiers like pw_conf_find_match() does */
+  if (wp_spa_json_is_string (value)) {
+    str = wp_spa_json_parse_string (value);
+    parse_string = FALSE;
+  } else {
+    str = g_strndup (wp_spa_json_get_data (value),
+        wp_spa_json_get_size (value));
+  }
+
+  if (key[0] == '@') {
+    if (g_str_has_prefix (key, "@gobject.")) {
+      type = WP_CONSTRAINT_TYPE_G_PROPERTY;
+      subject = key + strlen ("@gobject.");
+    } else if (g_str_has_prefix (key, "@pw-global.")) {
+      type = WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY;
+      subject = key + strlen ("@pw-global.");
+    } else if (g_str_has_prefix (key, "@pw.")) {
+      type = WP_CONSTRAINT_TYPE_PW_PROPERTY;
+      subject = key + strlen ("@pw.");
+    } else if (g_str_has_prefix (key, "@wp.")) {
+      type = WP_CONSTRAINT_TYPE_WP_PROPERTY;
+      subject = key + strlen ("@wp.");
+    } else {
+      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+          "unknown special key '%s'", key);
+      return FALSE;
+    }
+  }
+
+  rest = str;
+  if (*rest == '!') {
+    negate = TRUE;
+    parse_string = TRUE;
+    rest++;
+  }
+  if (*rest == '~') {
+    regex = TRUE;
+    parse_string = TRUE;
+    rest++;
+  }
+  len = strlen (rest);
+
+  /* an unquoted null checks for absence, !null for presence */
+  if (parse_string && spa_json_is_null (rest, len)) {
+    wp_object_interest_add_constraint (interest, type, subject,
+        negate ? WP_CONSTRAINT_VERB_IS_PRESENT : WP_CONSTRAINT_VERB_IS_ABSENT,
+        NULL);
+    return TRUE;
+  }
+
+  /* unescape again after a modifier */
+  val = g_malloc (len + 1);
+  if (spa_json_parse_stringn (rest, len, val, len + 1) < 0) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "invalid string '%s' in key '%s'", rest, key);
+    return FALSE;
+  }
+
+  /* GObject properties are typed, unlike PipeWire properties */
+  if (type == WP_CONSTRAINT_TYPE_G_PROPERTY && !regex && parse_string &&
+      !spa_json_is_string (rest, len)) {
+    bool b;
+    if (spa_json_parse_bool (rest, len, &b) > 0)
+      variant = g_variant_new_boolean (b);
+    else if (spa_json_is_int (rest, len))
+      variant = g_variant_new_int64 (g_ascii_strtoll (val, NULL, 10));
+    else if (spa_json_is_float (rest, len))
+      variant = g_variant_new_double (g_ascii_strtod (val, NULL));
+    else
+      variant = g_variant_new_string (val);
+  } else {
+    variant = g_variant_new_string (val);
+  }
+
+  if (regex)
+    wp_object_interest_add_constraint (interest, type, subject,
+        negate ? WP_CONSTRAINT_VERB_NOT_REGEX : WP_CONSTRAINT_VERB_REGEX,
+        variant);
+  else
+    wp_object_interest_add_constraint (interest, type, subject,
+        negate ? WP_CONSTRAINT_VERB_NOT_EQUALS : WP_CONSTRAINT_VERB_EQUALS,
+        variant);
+  return TRUE;
+}
+
+/*!
+ * \brief Creates an object interest from a match object of a JSON rule.
+ *
+ * The \a json object is one of the objects of the "matches" array of a rule.
+ * Since the objects of that array are OR'ed, an object matches the array if it
+ * matches any of their interests. Values are interpreted like in
+ * wp_json_utils_match_rules(): `!` negates, `~` starts a regular expression,
+ * `null` matches when the property is absent and `!null` when it is present.
+ * Empty objects never match in JSON rules, so they are rejected.
+ *
+ * Keys apply to the first of the WirePlumber, PipeWire and global properties
+ * of the object that has them (WP_CONSTRAINT_TYPE_WP_PROPERTY) by default.
+ * The following keys have a special meaning:
+ *  - `@type`: the object type of the interest, either as a GType name or
+ *    without the "Wp" prefix (e.g. "node" for WpNode). Defaults to WpObject
+ *  - `@gobject.` prefix: WP_CONSTRAINT_TYPE_G_PROPERTY constraint on the
+ *    rest of the key
+ *  - `@pw-global.` prefix: WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY constraint
+ *  - `@pw.` prefix: WP_CONSTRAINT_TYPE_PW_PROPERTY constraint
+ *  - `@%wp.` prefix: WP_CONSTRAINT_TYPE_WP_PROPERTY constraint, like keys
+ *    without a prefix
+ *  - any other key starting with `@` is an error
+ *
+ * \code
+ * {
+ *   @type = node
+ *   media.class = "Audio/Source"
+ *   @gobject.bound-id = !3
+ * }
+ * \endcode
+ *
+ * \ingroup wpjsonutils
+ * \param json a JSON object, as in the "matches" array of a rule
+ * \param error (out) (optional): the error, in case the conversion failed
+ * \returns (transfer full) (nullable): the validated object interest, or NULL
+ *   on error
+ * \since 0.6.0
+ */
+WpObjectInterest *
+wp_json_utils_match_to_interest (WpSpaJson * json, GError ** error)
+{
+  g_autoptr (WpObjectInterest) interest = NULL;
+  g_autoptr (WpIterator) it = NULL;
+  g_autoptr (WpSpaJson) type_json = NULL;
+  g_auto (GValue) item = G_VALUE_INIT;
+  GType gtype = WP_TYPE_OBJECT;
+  gboolean empty = TRUE;
+
+  g_return_val_if_fail (json, NULL);
+
+  if (!wp_spa_json_is_object (json)) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "JSON match must be an object");
+    return NULL;
+  }
+
+  if (wp_spa_json_object_get (json, "@type", "J", &type_json, NULL)) {
+    g_autofree gchar *type_str = wp_spa_json_parse_string (type_json);
+    gtype = json_match_parse_gtype (type_str);
+    if (gtype == G_TYPE_INVALID) {
+      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+          "unknown @type '%s'", type_str);
+      return NULL;
+    }
+  }
+
+  interest = wp_object_interest_new_type (gtype);
+  it = wp_spa_json_new_iterator (json);
+
+  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+    g_auto (GValue) value_item = G_VALUE_INIT;
+    g_autofree gchar *key =
+        wp_spa_json_parse_string (g_value_get_boxed (&item));
+
+    if (!wp_iterator_next (it, &value_item)) {
+      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+          "key '%s' has no value", key);
+      return NULL;
+    }
+    empty = FALSE;
+    if (g_str_equal (key, "@type"))
+      continue;
+    if (!json_match_add_constraint (interest, key,
+            g_value_get_boxed (&value_item), error))
+      return NULL;
+  }
+
+  if (empty) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "JSON match object is empty");
+    return NULL;
+  }
+
+  if (!wp_object_interest_validate (interest, error))
+    return NULL;
+
+  return g_steal_pointer (&interest);
 }
