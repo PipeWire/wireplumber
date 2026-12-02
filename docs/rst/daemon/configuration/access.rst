@@ -150,7 +150,8 @@ Each permission manager supports the following properties:
 Permissions from all matching rules are combined, and objects that match no
 rule fall back to ``default_permissions``. Rules also match the streams of a
 node, against the stream properties; a matched stream gives its permissions to
-its ports and to its node. See
+its ports and to its node. Keys starting with ``@`` restrict the type of the
+objects or the properties that are matched. See
 :ref:`policies_client_access_pm` for the details.
 
 Going further

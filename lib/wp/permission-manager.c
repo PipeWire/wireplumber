@@ -69,7 +69,6 @@ struct _PermissionMatch
   guint32 permissions;
   GClosure *closure;
   WpObjectInterest *interest;
-  WpSpaJson *rules;
 };
 
 static guint
@@ -81,15 +80,14 @@ get_next_id ()
 }
 
 static PermissionMatch *
-permission_match_new (guint32 perms, GClosure *closure,
-    WpObjectInterest * interest, WpSpaJson * rules)
+permission_match_new (guint32 id, guint32 perms, GClosure *closure,
+    WpObjectInterest * interest)
 {
   PermissionMatch *match = g_new0 (PermissionMatch, 1);
-  match->id = get_next_id ();
+  match->id = id;
   match->permissions = perms;
   match->closure = closure ? g_closure_ref (closure) : NULL;
-  match->interest = interest ? wp_object_interest_ref (interest) : NULL;
-  match->rules = rules ? wp_spa_json_ref (rules) : NULL;
+  match->interest = wp_object_interest_ref (interest);
   return match;
 }
 
@@ -98,7 +96,6 @@ permission_interest_free (PermissionMatch *self)
 {
   g_clear_pointer (&self->closure, g_closure_unref);
   g_clear_pointer (&self->interest, wp_object_interest_unref);
-  g_clear_pointer (&self->rules, wp_spa_json_unref);
   g_free (self);
 }
 
@@ -109,7 +106,8 @@ struct _WpPermissionManager
   guint32 default_perms;
   guint32 core_perms;
   GPtrArray *clients;
-  GHashTable *matches;
+  /* a rules match adds several entries with the same ID */
+  GPtrArray *matches;
 
   WpObjectManager *om;
   gboolean pending_update;
@@ -127,8 +125,8 @@ wp_permission_manager_init (WpPermissionManager * self)
   self->core_perms = PW_PERM_INVALID;
 
   /* Init permission interests table */
-  self->matches = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL,
-      (GDestroyNotify)permission_interest_free);
+  self->matches = g_ptr_array_new_with_free_func (
+      (GDestroyNotify) permission_interest_free);
 
   /* Init clients list */
   self->clients = g_ptr_array_new_with_free_func (
@@ -243,68 +241,15 @@ match_rules_cb (gpointer data, const gchar * action, WpSpaJson * value,
 }
 
 static gboolean
-get_rules_matched_object_permissions (WpPermissionManager *self,
-    WpSpaJson *rules, WpObject *object, guint32 *perms)
-{
-  g_autoptr (GError) e = NULL;
-  g_autoptr (WpProperties) gp_props = NULL;
-  g_autoptr (WpProperties) po_props = NULL;
-  MatchRulesCallbackData data = { FALSE, 0 };
-
-  /* Check stream properties if it is a stream */
-  if (WP_IS_STREAM (object)) {
-    po_props = wp_stream_get_properties (WP_STREAM (object));
-    if (po_props && !wp_json_utils_match_rules (rules, po_props,
-        match_rules_cb, &data, &e))
-      goto error;
-  }
-
-  /* Check global proxy properties if it is a global proxy */
-  if (WP_IS_GLOBAL_PROXY (object)) {
-    gp_props = wp_global_proxy_get_global_properties (WP_GLOBAL_PROXY (object));
-    if (gp_props && !wp_json_utils_match_rules (rules, gp_props,
-        match_rules_cb, &data, &e))
-      goto error;
-  }
-
-  /* Also check pipewire object properties if it is a pipewire object */
-  if (WP_IS_PIPEWIRE_OBJECT (object)) {
-    po_props = wp_pipewire_object_get_properties (WP_PIPEWIRE_OBJECT (object));
-    if (po_props && !wp_json_utils_match_rules (rules, po_props, match_rules_cb,
-        &data, &e))
-      goto error;
-  }
-
-  /* Set permissions if there was a match */
-  if (data.matched && perms)
-    *perms = data.perms;
-
-  return data.matched;
-
-error:
-  wp_warning_object (self, "Malformed JSON match rules: %s", e->message);
-  return FALSE;
-}
-
-static gboolean
 get_matched_object_permissions (WpPermissionManager *self, PermissionMatch *m,
     WpClient *client, WpObject *object, guint32 *perms)
 {
-  /* Check interest */
-  if (m->interest && wp_object_interest_matches (m->interest, object)) {
-    if (!perms)
-      return TRUE;
-    *perms = m->closure ? invoke_permissions_closure (self, client, object,
-        m->closure) : m->permissions;
-    return TRUE;
-  }
+  if (!wp_object_interest_matches (m->interest, object))
+    return FALSE;
 
-  /* Check rules */
-  if (m->rules)
-    return get_rules_matched_object_permissions (self, m->rules, object,
-        perms);
-
-  return FALSE;
+  *perms = m->closure ? invoke_permissions_closure (self, client, object,
+      m->closure) : m->permissions;
+  return TRUE;
 }
 
 static struct pw_permission *
@@ -387,10 +332,8 @@ build_permissions_array (WpPermissionManager *self, WpClient *client)
       WP_TYPE_GLOBAL_PROXY, NULL);
   for (; wp_iterator_next (it, &value); g_value_unset (&value)) {
     WpObject *object = g_value_get_object (&value);
-    GHashTableIter iter;
-    PermissionMatch *match = NULL;
-    g_hash_table_iter_init (&iter, self->matches);
-    while (g_hash_table_iter_next (&iter, NULL, (gpointer *)&match)) {
+    for (guint i = 0; i < self->matches->len; i++) {
+      PermissionMatch *match = g_ptr_array_index (self->matches, i);
       guint32 perms = PW_PERM_INVALID;
       if (get_matched_object_permissions (self, match, client, object, &perms)
           && perms != PW_PERM_INVALID)
@@ -404,14 +347,12 @@ build_permissions_array (WpPermissionManager *self, WpClient *client)
       NULL);
   for (; wp_iterator_next (it, &value); g_value_unset (&value)) {
     WpObject *stream = g_value_get_object (&value);
-    GHashTableIter iter;
-    PermissionMatch *match = NULL;
 
     if (!wp_object_test_active_features (stream, WP_STREAM_FEATURE_ACTIVE))
       continue;
 
-    g_hash_table_iter_init (&iter, self->matches);
-    while (g_hash_table_iter_next (&iter, NULL, (gpointer *)&match)) {
+    for (guint i = 0; i < self->matches->len; i++) {
+      PermissionMatch *match = g_ptr_array_index (self->matches, i);
       guint32 perms = PW_PERM_INVALID;
       if (get_matched_object_permissions (self, match, client, stream, &perms)
           && perms != PW_PERM_INVALID)
@@ -464,15 +405,9 @@ update_client_permissions (WpPermissionManager *self, WpClient *client)
 static gboolean
 has_object_match (WpPermissionManager *self, WpObject *object)
 {
-  GHashTableIter iter;
-  PermissionMatch *m = NULL;
-
-  g_hash_table_iter_init (&iter, self->matches);
-  while (g_hash_table_iter_next (&iter, NULL, (gpointer *)&m)) {
-    if (m->interest && wp_object_interest_matches (m->interest, object))
-      return TRUE;
-    if (m->rules && get_rules_matched_object_permissions (self, m->rules,
-        object, NULL))
+  for (guint i = 0; i < self->matches->len; i++) {
+    PermissionMatch *m = g_ptr_array_index (self->matches, i);
+    if (wp_object_interest_matches (m->interest, object))
       return TRUE;
   }
 
@@ -622,7 +557,7 @@ wp_permission_manager_finalize (GObject * object)
   WpPermissionManager *self = WP_PERMISSION_MANAGER (object);
 
   g_clear_pointer (&self->clients, g_ptr_array_unref);
-  g_clear_pointer (&self->matches, g_hash_table_unref);
+  g_clear_pointer (&self->matches, g_ptr_array_unref);
 
   clear_object_manager (self);
 
@@ -769,7 +704,7 @@ wp_permission_manager_add_match (WpPermissionManager *self,
     PermissionMatch *match)
 {
   guint id = match->id;
-  g_hash_table_insert (self->matches, GUINT_TO_POINTER (id), match);
+  g_ptr_array_add (self->matches, match);
   update_permissions (self);
   return id;
 }
@@ -828,7 +763,7 @@ wp_permission_manager_add_interest_match_closure (WpPermissionManager *self,
   if (G_CLOSURE_NEEDS_MARSHAL (closure))
     g_closure_set_marshal (closure, g_cclosure_marshal_generic);
 
-  match = permission_match_new (PW_PERM_INVALID, c, i, NULL);
+  match = permission_match_new (get_next_id (), PW_PERM_INVALID, c, i);
   return wp_permission_manager_add_match (self, match);
 }
 
@@ -855,7 +790,7 @@ wp_permission_manager_add_interest_match_simple (WpPermissionManager *self,
   g_return_val_if_fail (WP_IS_PERMISSION_MANAGER (self), SPA_ID_INVALID);
   g_return_val_if_fail (i, SPA_ID_INVALID);
 
-  match = permission_match_new (permissions, NULL, i, NULL);
+  match = permission_match_new (get_next_id (), permissions, NULL, i);
   return wp_permission_manager_add_match (self, match);
 }
 
@@ -863,7 +798,9 @@ wp_permission_manager_add_interest_match_simple (WpPermissionManager *self,
  * \brief Adds a rules match to apply permissions in matched objects.
  *
  * The rules must be defined in a JSON object using the same format as all
- * the wireplumber/pipewire rules.
+ * the wireplumber/pipewire rules, with a "set-permissions" action. Each
+ * object of the matches of a rule is converted with
+ * wp_json_utils_match_to_interest().
  *
  * \ingroup wppermissionmanager
  * \param self the permission manager
@@ -875,13 +812,79 @@ wp_permission_manager_add_rules_match (WpPermissionManager *self,
     WpSpaJson *rules)
 {
   g_autoptr (WpSpaJson) r = rules;
-  PermissionMatch *match;
+  g_autoptr (GPtrArray) matches = NULL;
+  g_autoptr (WpIterator) it = NULL;
+  g_auto (GValue) item = G_VALUE_INIT;
+  g_autoptr (GError) e = NULL;
+  guint32 id;
 
   g_return_val_if_fail (WP_IS_PERMISSION_MANAGER (self), SPA_ID_INVALID);
   g_return_val_if_fail (r, SPA_ID_INVALID);
 
-  match = permission_match_new (PW_PERM_INVALID, NULL, NULL, rules);
-  return wp_permission_manager_add_match (self, match);
+  if (!wp_spa_json_is_array (r)) {
+    wp_warning_object (self, "Malformed JSON match rules: not an array");
+    return SPA_ID_INVALID;
+  }
+
+  id = get_next_id ();
+  matches = g_ptr_array_new_with_free_func (
+      (GDestroyNotify) permission_interest_free);
+
+  it = wp_spa_json_new_iterator (r);
+  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+    WpSpaJson *rule = g_value_get_boxed (&item);
+    g_autoptr (WpSpaJson) match_json = NULL;
+    g_autoptr (WpSpaJson) actions = NULL;
+    g_autoptr (WpIterator) action_it = NULL;
+    g_autoptr (WpIterator) match_it = NULL;
+    g_auto (GValue) action = G_VALUE_INIT;
+    g_auto (GValue) match = G_VALUE_INIT;
+    MatchRulesCallbackData data = { FALSE, 0 };
+
+    if (!wp_spa_json_is_object (rule) ||
+        !wp_spa_json_object_get (rule, "matches", "J", &match_json,
+            "actions", "J", &actions, NULL) ||
+        !wp_spa_json_is_array (match_json) ||
+        !wp_spa_json_is_object (actions)) {
+      wp_warning_object (self, "Malformed JSON match rules: a rule needs "
+          "'matches' and 'actions'");
+      return SPA_ID_INVALID;
+    }
+
+    action_it = wp_spa_json_new_iterator (actions);
+    for (; wp_iterator_next (action_it, &action); g_value_unset (&action)) {
+      g_autofree gchar *name =
+          wp_spa_json_parse_string (g_value_get_boxed (&action));
+      g_value_unset (&action);
+      if (!wp_iterator_next (action_it, &action) ||
+          !match_rules_cb (&data, name, g_value_get_boxed (&action), &e)) {
+        wp_warning_object (self, "Malformed JSON match rules: invalid "
+            "actions: %s", e ? e->message : "missing action value");
+        return SPA_ID_INVALID;
+      }
+    }
+
+    /* the match objects are OR'ed, so each one is a separate interest */
+    match_it = wp_spa_json_new_iterator (match_json);
+    for (; wp_iterator_next (match_it, &match); g_value_unset (&match)) {
+      g_autoptr (WpObjectInterest) interest =
+          wp_json_utils_match_to_interest (g_value_get_boxed (&match), &e);
+      if (!interest) {
+        wp_warning_object (self, "Malformed JSON match rules: invalid "
+            "matches: %s", e->message);
+        return SPA_ID_INVALID;
+      }
+
+      /* rules without a set-permissions action do not apply */
+      if (data.matched)
+        g_ptr_array_add (matches, permission_match_new (id, data.perms, NULL,
+            interest));
+    }
+  }
+
+  g_ptr_array_extend_and_steal (self->matches, g_steal_pointer (&matches));
+  update_permissions (self);
+  return id;
 }
 
 /*!
@@ -898,7 +901,11 @@ wp_permission_manager_remove_match (WpPermissionManager *self, guint32 match_id)
   g_return_if_fail (WP_IS_PERMISSION_MANAGER (self));
   g_return_if_fail (match_id != SPA_ID_INVALID);
 
-  g_hash_table_remove (self->matches, GUINT_TO_POINTER (match_id));
+  for (guint i = self->matches->len; i > 0; i--) {
+    PermissionMatch *m = g_ptr_array_index (self->matches, i - 1);
+    if (m->id == match_id)
+      g_ptr_array_remove_index (self->matches, i - 1);
+  }
   update_permissions (self);
 }
 

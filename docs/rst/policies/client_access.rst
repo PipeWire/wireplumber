@@ -227,10 +227,14 @@ Three kinds of match are available:
    * - Rules match
      - A SPA-JSON array in the same ``matches``/``actions`` form used
        everywhere else in the configuration, with a ``set-permissions`` action
-       whose value is a permission string. The constraints are evaluated
-       against both the object's global properties and, for PipeWire objects,
-       its full property list. For streams, they are evaluated against the
-       stream properties.
+       whose value is a permission string. Each object of ``matches`` is
+       converted to a ``WpObjectInterest`` when the rules are added, see
+       :c:func:`wp_json_utils_match_to_interest`. Keys match the first of the
+       object's stream, PipeWire and global properties that has them, unless
+       they start with ``@``: ``@type`` sets the object type, the
+       ``@gobject.``, ``@pw-global.`` and ``@pw.`` prefixes only match
+       GObject, global or PipeWire properties, and the ``@wp.`` prefix is the
+       same as no prefix.
    * - Interest match with a callback
      - A :ref:`WpObjectInterest <lua_object_interest_api>` plus a function that
        is called with the permission manager, the client and the matched
