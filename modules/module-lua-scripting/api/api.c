@@ -1046,6 +1046,22 @@ object_interest_new_add_constraint (lua_State *L, GType type,
   lua_settop (L, constraint_idx);
 }
 
+static void
+object_interest_new_add_association (lua_State *L,
+    WpObjectInterest *interest, gboolean referenced)
+{
+  int association_idx = lua_absindex (L, -1);
+
+  lua_geti (L, association_idx, 1);
+  lua_geti (L, association_idx, 2);
+  if (!(referenced ? wp_object_interest_add_referenced :
+          wp_object_interest_add_associated) (interest, lua_tostring (L, -2),
+          wp_object_interest_ref (
+              wplua_checkboxed (L, -1, WP_TYPE_OBJECT_INTEREST))))
+    luaL_error (L, "failed to add an association to the Interest");
+  lua_settop (L, association_idx);
+}
+
 static GType
 parse_gtype (const gchar *str)
 {
@@ -1083,7 +1099,7 @@ object_interest_new_index (lua_State *L, int idx, GType def_type)
     luaL_error (L, "Interest: expected 'type' as string");
   lua_pop (L, 1);
 
-  interest = wp_object_interest_new_type (NULL, type);
+  interest = wp_object_interest_new_type (get_wp_core (L), type);
   wplua_pushboxed (L, WP_TYPE_OBJECT_INTEREST, interest);
 
   /* add constraints */
@@ -1091,8 +1107,21 @@ object_interest_new_index (lua_State *L, int idx, GType def_type)
   while (lua_next (L, idx)) {
     /* if the key isn't "type" */
     if (!(lua_type (L, -2) == LUA_TSTRING &&
-          !g_strcmp0 ("type", lua_tostring (L, -2))))
-      object_interest_new_add_constraint (L, type, interest);
+          !g_strcmp0 ("type", lua_tostring (L, -2)))) {
+      const gchar *name = NULL;
+
+      if (luaL_getmetafield (L, -1, "__name") != LUA_TNIL) {
+        name = lua_tostring (L, -1);
+        lua_pop (L, 1);
+      }
+
+      if (!g_strcmp0 (name, "Associated"))
+        object_interest_new_add_association (L, interest, FALSE);
+      else if (!g_strcmp0 (name, "Referenced"))
+        object_interest_new_add_association (L, interest, TRUE);
+      else
+        object_interest_new_add_constraint (L, type, interest);
+    }
     lua_pop (L, 1);
   }
 

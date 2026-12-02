@@ -71,6 +71,12 @@ test(
   env: common_env,
 )
 test(
+  'wplua/lua-interest',
+  script_tester,
+  args: ['lua-api-tests', 'interest.lua'],
+  env: common_env,
+)
+test(
   'wplua/lua-properties',
   script_tester,
   args: ['lua-api-tests', 'properties.lua'],

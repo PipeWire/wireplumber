@@ -72,6 +72,21 @@ local function Constraint (spec)
   return debug.setmetatable(spec, { __name = "Constraint" })
 end
 
+local function Association (name, spec)
+  assert (type(spec[1]) == "string", name .. ": expected key as string")
+  assert (type(spec[2]) == "userdata", name .. ": expected Interest")
+
+  return debug.setmetatable(spec, { __name = name })
+end
+
+local function Associated (spec)
+  return Association ("Associated", spec)
+end
+
+local function Referenced (spec)
+  return Association ("Referenced", spec)
+end
+
 local function EventInterest(spec)
   spec.type = "event"
   return WpObjectInterest_new(spec)
@@ -261,6 +276,8 @@ SANDBOX_EXPORT = {
   ObjectManager = WpObjectManager_new,
   Interest = WpObjectInterest_new,
   Constraint = Constraint,
+  Associated = Associated,
+  Referenced = Referenced,
   EventInterest = EventInterest,
   Device = WpDevice_new,
   SpaDevice = WpSpaDevice_new,

@@ -173,6 +173,42 @@ gobject   :c:enum:`WP_CONSTRAINT_TYPE_G_PROPERTY`
 wp        :c:enum:`WP_CONSTRAINT_TYPE_WP_PROPERTY`
 ========= ===============================================
 
+Associated and referenced objects
+.................................
+
+An interest can also constrain the objects that it matches by the globals that
+they refer to, with *Associated*, and by the globals that refer to them, with
+*Referenced*. Both are listed among the constraints of the interest and are
+constructed from a table that contains, in this order:
+
+  - a key string: the global property that holds the id of the other object;
+    for *Associated* this is a property of the matched object, for *Referenced*
+    a property of the global that refers to it
+  - an *Interest* that the other global must match
+
+.. code-block:: lua
+
+   local om = ObjectManager {
+     Interest {
+       type = "port",
+       Constraint { "port.direction", "=", "in" },
+       Associated { "node.id",
+         Interest { type = "node", Constraint { "media.class", "=", "Audio/Sink" } } },
+       Referenced { "link.input.port", Interest { type = "link" } },
+     }
+   }
+
+In the above example, the interest matches the input ports of all Audio/Sink
+nodes that are linked. An object must match all the associations, and object
+managers add and remove objects as the globals that refer to them appear and
+disappear.
+
+The other global is checked using only its global properties, so the interests
+given to *Associated* and *Referenced* can only have constraints of type
+``pw-global`` or ``wp``. They can have associations of their own, for example to match
+the ports of the nodes of a client. See :c:func:`wp_object_interest_add_associated` and
+:c:func:`wp_object_interest_add_referenced` for details.
+
 Methods
 ~~~~~~~
 
