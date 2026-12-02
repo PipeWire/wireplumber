@@ -5,10 +5,12 @@
 --
 -- SPDX-License-Identifier: MIT
 
+cutils = require ("common-utils")
+
 log = Log.open_topic("s-stream")
 
 config = {}
-config.rules = Conf.get_section_as_json("stream.software-dsp.rules", Json.Array{})
+config.rules = cutils.load_rules_from_section ("stream.software-dsp.rules")
 
 filter_streams = {}
 hidden_nodes = {}
@@ -30,7 +32,7 @@ AsyncEventHook {
         local stream_name = stream_props["node.name"]
         local filter_args = nil
 
-        JsonUtils.match_rules (config.rules, stream_props, function (action, value)
+        config.rules:match_object (stream, function (action, value)
           if action == "create-filter" then
             local props = value:parse (1)
             log:debug("DSP rule found for " .. stream_name)

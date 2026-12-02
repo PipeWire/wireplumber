@@ -10,7 +10,7 @@ cutils = require ("common-utils")
 log = Log.open_topic ("s-client")
 
 config = {}
-config.rules = Conf.get_section_as_json ("access.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("access.rules")
 config.permission_managers = Conf.get_section_as_json (
     "access.permission-managers", Json.Array {})
 
@@ -66,13 +66,11 @@ SimpleEventHook {
     log:debug (client, string.format ("handling client '%s'", app_name))
 
     -- We keep backward compatibility to allow matching on 'access' property
-    local client_properties = client.properties
-    local access = cutils.get_client_access (client_properties)
-    client_properties["access"] = access
+    local access = cutils.get_client_access (client.properties)
 
     -- Update the client propst to get the config access, perms and PM
-    local updated_props = JsonUtils.match_rules_update_properties (
-        config.rules, client_properties)
+    local updated_props = config.rules:get_updated_object_properties (client,
+        { ["access"] = access })
     local config_access = updated_props["access"]
     local config_default_perms = updated_props["default_permissions"]
     local config_pm_name = updated_props["permission_manager_name"]

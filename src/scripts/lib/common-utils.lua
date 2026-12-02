@@ -55,4 +55,13 @@ function cutils.get_client_access (client_properties)
   return access
 end
 
+function cutils.load_rules_from_section (section)
+  local json = Conf.get_section_as_json (section, Json.Array {})
+  local rules = Rules ()
+  for _, rule in ipairs (json:parse (1)) do
+    rules:add_json_rule (Json.Raw (rule))
+  end
+  return rules
+end
+
 return cutils

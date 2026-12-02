@@ -11,7 +11,7 @@ mutils = require ("monitor-utils")
 log = Log.open_topic ("s-monitors-libcamera")
 
 config = {}
-config.rules = Conf.get_section_as_json ("monitor.libcamera.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("monitor.libcamera.rules")
 
 function createLibcamNode (parent, id, type, factory, properties)
   mutils:register_cam_node (parent, id, factory, properties)
@@ -35,7 +35,7 @@ AsyncEventHook {
         local id = event:get_data ("device-sub-id")
 
         -- apply properties from rules defined in JSON .conf file
-        properties = JsonUtils.match_rules_update_properties (config.rules, properties)
+        properties = config.rules:get_updated_properties (properties)
 
         if cutils.parseBool (properties ["device.disabled"]) then
           log:notice ("libcamera device " .. properties["device.name"] .. " disabled")

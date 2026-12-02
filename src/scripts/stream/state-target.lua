@@ -12,10 +12,12 @@
 -- again, using the "target.stream.<port-group>" default metadata key. Streams
 -- without a port group use the "target.object" key of their node instead.
 
+cutils = require ("common-utils")
+
 log = Log.open_topic ("s-stream")
 
 config = {}
-config.rules = Conf.get_section_as_json ("stream.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("stream.rules")
 
 -- the state storage
 state = nil
@@ -37,12 +39,6 @@ function parseTargetStream (value)
   end
   local group = t ["target.stream"]
   return tostring (t ["target.object"]), group and tostring (group)
-end
-
--- Returns the stream properties updated with the stream rules
-function getStreamProps (stream)
-  local stream_props = stream:get_properties ():copy ()
-  return JsonUtils.match_rules_update_properties (config.rules, stream_props)
 end
 
 -- hook to restore the stream target
@@ -68,7 +64,7 @@ restore_stream_target_hook = SimpleEventHook {
   },
   execute = function (event)
     local stream = event:get_subject ()
-    local stream_props = getStreamProps (stream)
+    local stream_props = config.rules:get_updated_object_properties (stream)
 
     if stream_props ["state.restore-target"] == "false" then
       return
@@ -195,7 +191,7 @@ store_stream_target_hook = SimpleEventHook {
         goto next_stream
       end
 
-      local stream_props = getStreamProps (stream)
+      local stream_props = config.rules:get_updated_object_properties (stream)
       if stream_props ["state.restore-target"] == "false" then
         goto next_stream
       end

@@ -11,11 +11,10 @@ cutils = require ("common-utils")
 log = Log.open_topic ("s-device")
 
 config = {}
-config.rules = Conf.get_section_as_json ("device.profile.priority.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("device.profile.priority.rules")
 
 function getRulesProfilePriorities (device)
-  local props = JsonUtils.match_rules_update_properties (config.rules,
-    device.properties)
+  local props = config.rules:get_updated_object_properties (device)
   local p_array = props["priorities"]
   if not p_array then
     return nil

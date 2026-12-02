@@ -11,7 +11,7 @@ mutils = require ("monitor-utils")
 log = Log.open_topic ("s-monitors-v4l2")
 
 config = {}
-config.rules = Conf.get_section_as_json ("monitor.v4l2.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("monitor.v4l2.rules")
 
 AsyncEventHook {
   name = "monitor/v4l2/create-node",
@@ -31,7 +31,7 @@ AsyncEventHook {
         local factory = event:get_data ("factory")
 
         -- apply properties from rules defined in JSON .conf file
-        properties = JsonUtils.match_rules_update_properties (config.rules, properties)
+        properties = config.rules:get_updated_properties (properties)
 
         if cutils.parseBool (properties ["node.disabled"]) then
           log:notice ("V4L2 node " .. properties ["node.name"] .. " disabled")

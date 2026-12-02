@@ -12,7 +12,7 @@ mutils = require ("monitor-utils")
 log = Log.open_topic ("s-monitors-bluez")
 
 config = {}
-config.rules = Conf.get_section_as_json ("monitor.bluez.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("monitor.bluez.rules")
 
 LOOPBACK_SOURCE_ID = 128
 DEVICE_SOURCE_ID = 0
@@ -30,7 +30,7 @@ function CreateDeviceLoopbackSource (dev_props, dev_id)
   log:info("create SCO source loopback node: " .. dev_name)
 
   -- apply properties from the rules in the configuration file
-  local playback_props = JsonUtils.match_rules_update_properties (config.rules, {
+  local playback_props = config.rules:get_updated_properties ({
     ["node.name"] = string.format ("bluez_input.%s", dev_name),
     ["node.description"] = string.format ("%s", dec_desc),
     ["node.virtual"] = false,

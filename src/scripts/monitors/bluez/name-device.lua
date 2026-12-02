@@ -5,10 +5,12 @@
 --
 -- SPDX-License-Identifier: MIT
 
+cutils = require ("common-utils")
+
 log = Log.open_topic ("s-monitors-bluez")
 
 config = {}
-config.rules = Conf.get_section_as_json ("monitor.bluez.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("monitor.bluez.rules")
 
 SimpleEventHook {
   name = "monitor/bluez/name-device",
@@ -62,7 +64,7 @@ SimpleEventHook {
     properties["spa.object.id"] = id
 
     -- apply properties from rules defined in JSON .conf file
-    properties = JsonUtils.match_rules_update_properties (config.rules, properties)
+    properties = config.rules:get_updated_properties (properties)
 
     event:set_data ("device-properties", properties)
   end

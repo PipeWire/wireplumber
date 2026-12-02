@@ -11,10 +11,12 @@
 -- Stores the Props (volumes, mute and channel map) of each audio stream and
 -- restores them when the stream appears again.
 
+cutils = require ("common-utils")
+
 log = Log.open_topic ("s-stream")
 
 config = {}
-config.rules = Conf.get_section_as_json ("stream.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("stream.rules")
 
 -- the state storage
 state = nil
@@ -77,12 +79,6 @@ function arraysEqualRounded (a, b, decimals)
   return true
 end
 
--- Returns the stream properties updated with the stream rules
-function getStreamProps (stream)
-  local stream_props = stream:get_properties ():copy ()
-  return JsonUtils.match_rules_update_properties (config.rules, stream_props)
-end
-
 -- hook to restore the stream Props
 restore_stream_props_hook = SimpleEventHook {
   name = "stream/restore-stream-props",
@@ -109,7 +105,7 @@ restore_stream_props_hook = SimpleEventHook {
   },
   execute = function (event)
     local stream = event:get_subject ()
-    local stream_props = getStreamProps (stream)
+    local stream_props = config.rules:get_updated_object_properties (stream)
 
     if stream_props ["state.restore-props"] == "false" then
       return
@@ -177,7 +173,7 @@ store_stream_props_hook = SimpleEventHook {
   },
   execute = function (event)
     local stream = event:get_subject ()
-    local stream_props = getStreamProps (stream)
+    local stream_props = config.rules:get_updated_object_properties (stream)
 
     if stream_props ["state.restore-props"] == "false" then
       return

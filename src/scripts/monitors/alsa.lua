@@ -14,7 +14,7 @@ log = Log.open_topic ("s-monitors")
 config = {}
 config.reserve_device = Core.test_feature ("monitor.alsa.reserve-device")
 config.properties = Conf.get_section_as_properties ("monitor.alsa.properties")
-config.rules = Conf.get_section_as_json ("monitor.alsa.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("monitor.alsa.rules")
 
 -- unique device/node name tables
 device_names_table = nil
@@ -145,7 +145,7 @@ function createSplitPCMHWNode(dev_props, properties)
   local channels = Json.Raw (props["api.alsa.split.hw-position"]):parse ()
   props["audio.channels"] = tostring(#channels)
 
-  props = JsonUtils.match_rules_update_properties (config.rules, props)
+  props = config.rules:get_updated_properties (props)
 
   if cutils.parseBool (props ["node.disabled"]) then
     log:notice ("ALSA node " .. props ["node.name"] .. " disabled")
@@ -508,7 +508,7 @@ function createNode(parent, id, obj_type, factory, properties)
   for k, v in pairs(properties) do
     orig_properties[k] = v
   end
-  properties = JsonUtils.match_rules_update_properties (config.rules, properties)
+  properties = config.rules:get_updated_properties (properties)
 
   -- rules may have changed the description or what it is built from
   if properties["node.description"] == own_description then
@@ -724,7 +724,7 @@ function prepareDevice(parent, id, obj_type, factory, properties)
 
   -- apply properties from rules defined in JSON .conf file
   applyDefaultDeviceProperties (properties)
-  properties = JsonUtils.match_rules_update_properties (config.rules, properties)
+  properties = config.rules:get_updated_properties (properties)
 
   if cutils.parseBool (properties ["device.disabled"]) then
     log:notice ("ALSA card/device " .. properties ["device.name"] .. " disabled")

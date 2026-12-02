@@ -5,12 +5,13 @@
 --
 -- SPDX-License-Identifier: MIT
 
+cutils = require ("common-utils")
 mutils = require ("monitor-utils")
 
 log = Log.open_topic ("s-monitors-bluez")
 
 config = {}
-config.rules = Conf.get_section_as_json ("monitor.bluez.rules", Json.Array {})
+config.rules = cutils.load_rules_from_section ("monitor.bluez.rules")
 
 SimpleEventHook {
   name = "monitor/bluez/name-node",
@@ -76,7 +77,7 @@ SimpleEventHook {
     end
 
     -- apply properties from the rules in the configuration file
-    properties = JsonUtils.match_rules_update_properties (config.rules, properties)
+    properties = config.rules:get_updated_properties (properties)
 
     event:set_data ("node-properties", properties)
   end
