@@ -720,6 +720,19 @@ test_object_interest_constraint_regex (TestFixture * f,
   i = wp_object_interest_new (TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "^oast", NULL);
   TEST_EXPECT_NO_MATCH (i);
+
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "^s", "^oast", NULL);
+  TEST_EXPECT_MATCH (i);
+
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "^s", "as", NULL);
+  TEST_EXPECT_NO_MATCH (i);
+
+  /* passes when the property is absent, like NOT_EQUALS */
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "toast", "^s", "as", NULL);
+  TEST_EXPECT_MATCH (i);
 }
 
 static void
@@ -887,6 +900,9 @@ test_object_interest_validate (TestFixture * f, gconstpointer data)
   /* invalid regular expression */
   i = wp_object_interest_new (WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "node.name", "/s", "(alsa", NULL);
+  TEST_EXPECT_VALIDATION_ERROR (i);
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "node.name", "^s", "(alsa", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
   i = wp_object_interest_new (WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "~(ss)", "0", "20", NULL);

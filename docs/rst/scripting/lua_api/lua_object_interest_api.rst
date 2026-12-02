@@ -131,6 +131,7 @@ Examples of constraints:
 
    -- POSIX extended regular expression, like the "~" values of JSON rules
    Constraint { "node.name", "regex", "^alsa_output\\..*" }
+   Constraint { "node.name", "not-regex", "^bluez_" }
 
    -- matches either "default" or "settings" as a possible value for "metadata.name"
    Constraint { "metadata.name", "in-list", "default", "settings" }

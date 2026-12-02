@@ -61,6 +61,10 @@ typedef enum {
    *  specified in the constraint's value
    *  \since 0.6.0 */
   WP_CONSTRAINT_VERB_REGEX = '/',
+  /*! the subject's value must not match the POSIX extended regular expression
+   *  specified in the constraint's value
+   *  \since 0.6.0 */
+  WP_CONSTRAINT_VERB_NOT_REGEX = '^',
 } WpConstraintVerb;
 
 /*!

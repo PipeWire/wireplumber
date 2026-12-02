@@ -72,6 +72,7 @@ G_DEFINE_BOXED_TYPE (WpObjectInterest, wp_object_interest,
  *     - `~`: WP_CONSTRAINT_VERB_IN_RANGE
  *     - `#`: WP_CONSTRAINT_VERB_MATCHES
  *     - `/`: WP_CONSTRAINT_VERB_REGEX
+ *     - `^`: WP_CONSTRAINT_VERB_NOT_REGEX
  *     - `+`: WP_CONSTRAINT_VERB_IS_PRESENT
  *     - `-`: WP_CONSTRAINT_VERB_IS_ABSENT
  *  - the rest of the characters are interpreted as a GVariant format string,
@@ -208,6 +209,8 @@ wp_object_interest_new_type (GType gtype)
  *    a POSIX extended regular expression, like the `~` values of JSON rules.
  *    If the \a subject value matches this regular expression anywhere, the
  *    constraint is satisfied
+ *  - WP_CONSTRAINT_VERB_NOT_REGEX: same as WP_CONSTRAINT_VERB_REGEX, but the
+ *    constraint is satisfied if the \a subject value does not match
  *
  * In case the type of the \a subject value is not the same type as the one
  * requested by the type of the \a value, the \a subject value is converted.
@@ -365,6 +368,7 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
       case WP_CONSTRAINT_VERB_IN_RANGE:
       case WP_CONSTRAINT_VERB_MATCHES:
       case WP_CONSTRAINT_VERB_REGEX:
+      case WP_CONSTRAINT_VERB_NOT_REGEX:
         if (!c->value) {
           g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
               "verb %d (%c) requires a value", c->verb, (gchar) c->verb);
@@ -512,9 +516,10 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
 
         break;
       case WP_CONSTRAINT_VERB_REGEX:
+      case WP_CONSTRAINT_VERB_NOT_REGEX:
         if (!g_variant_type_equal (value_type, G_VARIANT_TYPE_STRING)) {
           g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
-              "WP_CONSTRAINT_VERB_REGEX requires a string GVariant"
+              "WP_CONSTRAINT_VERB_{NOT_,}REGEX requires a string GVariant"
               " (actual type was '%s')", g_variant_get_type_string (c->value));
           return FALSE;
         }
@@ -923,6 +928,11 @@ wp_object_interest_matches_full (WpObjectInterest * self,
       case WP_CONSTRAINT_VERB_REGEX:
         if (!exists ||
             !constraint_verb_regex (c->subject_type, &value, c->regex))
+          result &= ~(1 << c->type);
+        break;
+      case WP_CONSTRAINT_VERB_NOT_REGEX:
+        if (exists &&
+            constraint_verb_regex (c->subject_type, &value, c->regex))
           result &= ~(1 << c->type);
         break;
       case WP_CONSTRAINT_VERB_IN_LIST:
