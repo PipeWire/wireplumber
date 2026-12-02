@@ -294,6 +294,7 @@ SANDBOX_EXPORT = {
   StreamLinkManager = WpStreamLinkManager,
   Conf = WpConf,
   JsonUtils = JsonUtils,
+  Rules = WpRules_new,
   ProcUtils = ProcUtils,
   Properties = WpProperties_new,
   PermissionManager = WpPermissionManager_new,

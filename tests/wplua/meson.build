@@ -35,6 +35,12 @@ test(
   env: common_env,
 )
 test(
+  'wplua/lua-rules',
+  script_tester,
+  args: ['lua-api-tests', 'rules.lua'],
+  env: common_env,
+)
+test(
   'wplua/lua-monitor-rules',
   script_tester,
   args: ['lua-api-tests', 'monitor-rules.lua'],

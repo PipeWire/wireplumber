@@ -9,7 +9,8 @@ in. Scripts encounter it whenever they read a configuration section with
 :func:`Conf.get_section_as_json` or a setting with :func:`Settings.get`.
 
 ``JsonUtils`` provides the *rules* matching engine on top of it, which is what
-makes ``*.rules`` configuration sections work.
+makes ``*.rules`` configuration sections work, and ``Rules`` does the same
+with rules that are parsed only once.
 
 Constructors
 ------------
@@ -138,6 +139,120 @@ condition matches. This is the mechanism behind ``monitor.alsa.rules``,
    :param Json rules: the rules array
    :param properties: a table or :ref:`Properties <lua_properties_api>` object
       to match against
+   :param function callback: called as ``callback(action, value)`` for each
+      matching action
+   :returns: true if the rules were processed successfully, plus an error
+      message string if not
+   :rtype: boolean, string
+
+.. _lua_json_api_rules_object:
+
+Rules — parsed matching rules
+-----------------------------
+
+``Rules`` binds the :ref:`WpRules <rules_api>` C API. It holds rules in the
+same format as ``JsonUtils``, with their matches already converted to object
+interests, so that they are not parsed as JSON every time they are matched.
+
+.. function:: Rules()
+
+   Binds :c:func:`wp_rules_new`, with the core of the script
+
+   .. code-block:: lua
+
+      config.rules = Conf.get_section_as_json ("monitor.bluez.rules", Json.Array {})
+      rules = Rules ()
+      for _, rule in ipairs (config.rules:parse (1)) do
+        rules:add_json_rule (Json.Raw (rule))
+      end
+      -- ...
+      properties = rules:get_updated_properties (properties)
+
+   :returns: the new, empty, rules
+   :rtype: Rules
+
+.. function:: Rules.add_rule(self, matches, actions)
+
+   Binds :c:func:`wp_rules_add_rule`
+
+   :param Interest matches: the interest of the rule
+   :param Json actions: the actions object of the rule
+   :returns: the rule id, or ``0xffffffff`` on error
+   :rtype: integer
+
+.. function:: Rules.add_json_rule(self, rule)
+
+   Binds :c:func:`wp_rules_add_json_rule`
+
+   :param Json rule: the rule object, with "matches" and "actions" properties
+   :returns: the rule id, or ``0xffffffff`` if the rule is malformed
+   :rtype: integer
+
+.. function:: Rules.remove_rule(self, id)
+
+   Binds :c:func:`wp_rules_remove_rule`
+
+   :param integer id: the id of the rule to remove
+
+.. function:: Rules.get_updated_properties(self, properties)
+
+   Binds :c:func:`wp_rules_get_updated_properties`
+
+   Like :func:`Rules.match_properties`, but returns an updated copy of
+   *properties* instead of calling a callback.
+
+   :param properties: a table or :ref:`Properties <lua_properties_api>` object
+      to match against
+   :returns: a copy of *properties*, updated with the ``update-props`` actions
+      of the matching rules
+   :rtype: Properties
+
+.. function:: Rules.get_updated_object_properties(self, object, [extra_properties])
+
+   Binds :c:func:`wp_rules_get_updated_object_properties`
+
+   Like :func:`Rules.match_object`, but returns an updated copy of the
+   properties of *object* and *extra_properties* instead of calling a callback.
+
+   .. code-block:: lua
+
+      local props = rules:get_updated_object_properties (client,
+          { ["access"] = access })
+
+   :param GObject object: the object to match
+   :param extra_properties: (optional) a table or
+      :ref:`Properties <lua_properties_api>` object with properties to add to
+      the ones of *object*
+   :returns: a copy of the properties, updated with the ``update-props``
+      actions of the matching rules
+   :rtype: Properties
+
+.. function:: Rules.match_properties(self, properties, callback)
+
+   Binds :c:func:`wp_rules_match_properties`
+
+   The rules are checked in order, and the properties changed by a rule are
+   used to match the next ones.
+
+   :param properties: a table or :ref:`Properties <lua_properties_api>` object
+      to match against
+   :param function callback: called as ``callback(action, value)`` for each
+      matching action
+   :returns: true if the rules were processed successfully, plus an error
+      message string if not
+   :rtype: boolean, string
+
+.. function:: Rules.match_object(self, object, [extra_properties], callback)
+
+   Binds :c:func:`wp_rules_match_object`
+
+   Like :func:`Rules.match_properties`, but matches the properties of *object*,
+   with *extra_properties* on top of them if given.
+
+   :param GObject object: the object to match
+   :param extra_properties: (optional) a table or
+      :ref:`Properties <lua_properties_api>` object with properties to add to
+      the ones of *object*
    :param function callback: called as ``callback(action, value)`` for each
       matching action
    :returns: true if the rules were processed successfully, plus an error

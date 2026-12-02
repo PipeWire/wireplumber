@@ -2815,6 +2815,142 @@ static const luaL_Reg json_utils_funcs[] = {
   { NULL, NULL }
 };
 
+/* Rules */
+
+static int
+rules_new (lua_State *L)
+{
+  wplua_pushobject (L, wp_rules_new (get_wp_core (L)));
+  return 1;
+}
+
+static int
+rules_add_rule (lua_State *L)
+{
+  WpRules *rules = wplua_checkobject (L, 1, WP_TYPE_RULES);
+  WpObjectInterest *matches = wplua_checkboxed (L, 2, WP_TYPE_OBJECT_INTEREST);
+  WpSpaJson *actions = wplua_checkboxed (L, 3, WP_TYPE_SPA_JSON);
+
+  lua_pushinteger (L, wp_rules_add_rule (rules, matches, actions));
+  return 1;
+}
+
+static int
+rules_add_json_rule (lua_State *L)
+{
+  WpRules *rules = wplua_checkobject (L, 1, WP_TYPE_RULES);
+  WpSpaJson *json_rule = wplua_checkboxed (L, 2, WP_TYPE_SPA_JSON);
+
+  lua_pushinteger (L, wp_rules_add_json_rule (rules, json_rule));
+  return 1;
+}
+
+static int
+rules_remove_rule (lua_State *L)
+{
+  WpRules *rules = wplua_checkobject (L, 1, WP_TYPE_RULES);
+  guint32 rule_id = luaL_checkinteger (L, 2);
+
+  wp_rules_remove_rule (rules, rule_id);
+  return 0;
+}
+
+static WpProperties *
+rules_check_properties (lua_State *L, int idx)
+{
+  if (lua_istable (L, idx))
+    return wplua_table_to_properties (L, idx);
+  return wp_properties_ref (wplua_checkboxed (L, idx, WP_TYPE_PROPERTIES));
+}
+
+static int
+rules_push_match_result (lua_State *L, gboolean res, GError * error)
+{
+  lua_pushboolean (L, res);
+  if (error)
+    lua_pushstring (L, error->message);
+  else
+    lua_pushnil (L);
+  return 2;
+}
+
+static int
+rules_match_properties (lua_State *L)
+{
+  g_autoptr (WpProperties) properties = NULL;
+  g_autoptr (GError) error = NULL;
+  WpRules *rules = wplua_checkobject (L, 1, WP_TYPE_RULES);
+  gboolean res;
+
+  luaL_checktype (L, 3, LUA_TFUNCTION);
+  lua_settop (L, 3);
+  properties = rules_check_properties (L, 2);
+
+  res = wp_rules_match_properties (rules, properties,
+      json_utils_match_rules_cb, L, &error);
+  return rules_push_match_result (L, res, error);
+}
+
+static int
+rules_match_object (lua_State *L)
+{
+  g_autoptr (WpProperties) properties = NULL;
+  g_autoptr (GError) error = NULL;
+  WpRules *rules = wplua_checkobject (L, 1, WP_TYPE_RULES);
+  GObject *object = wplua_checkobject (L, 2, G_TYPE_OBJECT);
+  gboolean res;
+
+  /* the extra properties are optional */
+  if (lua_isfunction (L, 3)) {
+    lua_settop (L, 3);
+  } else {
+    luaL_checktype (L, 4, LUA_TFUNCTION);
+    lua_settop (L, 4);
+    properties = rules_check_properties (L, 3);
+  }
+
+  res = wp_rules_match_object (rules, object, properties,
+      json_utils_match_rules_cb, L, &error);
+  return rules_push_match_result (L, res, error);
+}
+
+static int
+rules_get_updated_properties (lua_State *L)
+{
+  g_autoptr (WpProperties) properties = NULL;
+  WpRules *rules = wplua_checkobject (L, 1, WP_TYPE_RULES);
+
+  properties = rules_check_properties (L, 2);
+  wplua_pushboxed (L, WP_TYPE_PROPERTIES,
+      wp_rules_get_updated_properties (rules, properties));
+  return 1;
+}
+
+static int
+rules_get_updated_object_properties (lua_State *L)
+{
+  g_autoptr (WpProperties) properties = NULL;
+  WpRules *rules = wplua_checkobject (L, 1, WP_TYPE_RULES);
+  GObject *object = wplua_checkobject (L, 2, G_TYPE_OBJECT);
+
+  if (!lua_isnoneornil (L, 3))
+    properties = rules_check_properties (L, 3);
+  wplua_pushboxed (L, WP_TYPE_PROPERTIES,
+      wp_rules_get_updated_object_properties (rules, object, properties));
+  return 1;
+}
+
+static const luaL_Reg rules_funcs[] = {
+  { "add_rule", rules_add_rule },
+  { "add_json_rule", rules_add_json_rule },
+  { "remove_rule", rules_remove_rule },
+  { "match_properties", rules_match_properties },
+  { "match_object", rules_match_object },
+  { "get_updated_properties", rules_get_updated_properties },
+  { "get_updated_object_properties", rules_get_updated_object_properties },
+  { NULL, NULL }
+};
+
 /* ProcInfo */
 
 static int
@@ -4206,6 +4342,8 @@ wp_lua_scripting_api_init (lua_State *L)
       NULL, iterator_funcs);
   wplua_register_type_methods (L, WP_TYPE_PROPERTIES,
       properties_new, properties_funcs);
+  wplua_register_type_methods (L, WP_TYPE_RULES,
+      rules_new, rules_funcs);
   wplua_register_type_methods (L, WP_TYPE_PERMISSION_MANAGER,
       permission_manager_new, permission_manager_funcs);
   wplua_register_type_methods (L, WP_TYPE_DYNAMIC_RULES,
