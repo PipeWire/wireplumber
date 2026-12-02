@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "object-manager.h"
+#include "private/object-manager.h"
 #include "log.h"
 #include "error.h"
 #include "proxy-interfaces.h"

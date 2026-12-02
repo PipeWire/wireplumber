@@ -7,7 +7,7 @@
  */
 
 #include "private/registry.h"
-#include "object-manager.h"
+#include "private/object-manager.h"
 #include "log.h"
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-registry")

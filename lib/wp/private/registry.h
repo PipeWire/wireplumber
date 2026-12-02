@@ -11,7 +11,7 @@
 
 #include "core.h"
 #include "global-proxy.h"
-#include "object-manager.h"
+#include "../object-manager.h"
 
 #include <pipewire/pipewire.h>
 

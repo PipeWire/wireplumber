@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "log.h"
+#include "private/log.h"
 #include "wp.h"
 #include <pipewire/pipewire.h>
 #include <spa/support/log.h>

@@ -54,13 +54,6 @@ const gchar * const * wp_event_hook_get_runs_before_hooks (WpEventHook * self);
 WP_API
 const gchar * const * wp_event_hook_get_runs_after_hooks (WpEventHook * self);
 
-WP_PRIVATE_API
-WpEventDispatcher * wp_event_hook_get_dispatcher (WpEventHook * self);
-
-WP_PRIVATE_API
-void wp_event_hook_set_dispatcher (WpEventHook * self,
-    WpEventDispatcher * dispatcher);
-
 WP_API
 gboolean wp_event_hook_runs_for_event (WpEventHook * self, WpEvent * event);
 

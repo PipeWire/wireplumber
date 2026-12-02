@@ -8,6 +8,7 @@
 
 #include <libintl.h>
 #include "wp.h"
+#include "private/log.h"
 #include <pipewire/pipewire.h>
 #include "wpbuildbasedirs.h"
 

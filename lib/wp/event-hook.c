@@ -6,7 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "event-hook.h"
+#include "private/event-hook.h"
 #include "event-dispatcher.h"
 #include "transition.h"
 #include "log.h"

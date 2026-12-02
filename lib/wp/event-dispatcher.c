@@ -8,6 +8,7 @@
 
 #include "event-dispatcher.h"
 #include "log.h"
+#include "private/event-hook.h"
 
 #include <spa/support/plugin.h>
 #include <spa/support/system.h>
