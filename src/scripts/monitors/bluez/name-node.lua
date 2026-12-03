@@ -54,6 +54,13 @@ SimpleEventHook {
     properties["node.name"] = mutils.get_bluez_node_name (name_prefix,
         properties["api.bluez5.address"], dev_props["device.name"], id)
 
+    -- Keep the public ASHA output identity when an ear joins or leaves.
+    local set_path = properties["api.bluez5.set"]
+    local asha_id = set_path and set_path:match ("^/asha/(%d+)$")
+    if asha_id and properties["api.bluez5.internal"] == nil then
+      properties["node.name"] = name_prefix .. ".asha_" .. asha_id
+    end
+
     -- set priority
     if not properties["priority.driver"] then
       local priority = factory:find("source") and 2010 or 1010

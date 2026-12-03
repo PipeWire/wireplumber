@@ -283,11 +283,16 @@ store_or_restore_routes_hook = AsyncEventHook {
   }
 }
 
+local function routePropsKey (dev_info, route)
+  if dev_info.asha_set and route.direction == "Output" then
+    return "bluez_set.asha_" .. dev_info.asha_set .. ":output:asha"
+  end
+  return dev_info.name .. ":" .. route.direction:lower () .. ":" .. route.name
+end
+
 function saveRouteProps (dev_info, route)
   local props = route.props.properties
-  local key = dev_info.name .. ":" ..
-                   route.direction:lower () .. ":" ..
-                   route.name
+  local key = routePropsKey (dev_info, route)
 
   state_table [key] = Json.Object {
     volume = props.volume,
@@ -302,10 +307,14 @@ function saveRouteProps (dev_info, route)
 end
 
 function getStoredRouteProps (dev_info, route)
-  local key = dev_info.name .. ":" ..
-                   route.direction:lower () .. ":" ..
-                   route.name
+  local key = routePropsKey (dev_info, route)
   local value = state_table [key]
+  if not value and dev_info.asha_set and route.direction == "Output" then
+    -- Migrate existing per-device route preferences on first use.
+    local prefix = dev_info.name .. ":output:"
+    value = state_table [prefix .. route.name] or
+        state_table [prefix .. route.name:gsub ("%-set%-", "-")]
+  end
   if value then
     local json = Json.Raw (value)
     if json and json:is_object () then
