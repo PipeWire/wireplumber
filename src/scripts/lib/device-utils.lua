@@ -50,6 +50,9 @@ function module.get_device_info (self, device)
     self.dev_infos [device_id] = dev_info
   end
 
+  local set_path = device_properties ["api.bluez5.set"]
+  dev_info.asha_set = set_path and set_path:match ("^/asha/(%d+)$")
+
   return dev_info
 end
 

@@ -174,6 +174,19 @@ Example:
    Typical BLE MIDI instruments have one service instance, so adding more than
    one here may confuse some clients.
 
+ASHA output identity and saved settings
+--------------------------------------
+
+When PipeWire exposes an ASHA set as ``api.bluez5.set = /asha/<HiSyncId>``,
+the public output is named ``bluez_output.asha_<HiSyncId>``. Its name and
+saved output route properties, including volume, mute and channel balance,
+follow the set when the leading hearing aid changes. Existing per-device
+route properties are used if no settings have been saved for the set.
+
+Internal member nodes retain their own names. Configuration rules can still
+override the public node name. Devices without an ASHA set property retain
+their existing naming and route state behavior.
+
 Rules
 -----
 
