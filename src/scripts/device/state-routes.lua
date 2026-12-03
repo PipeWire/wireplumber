@@ -285,7 +285,7 @@ store_or_restore_routes_hook = AsyncEventHook {
 
 local function routePropsKey (dev_info, route)
   if dev_info.asha_set and route.direction == "Output" then
-    return "bluez_set.asha_" .. dev_info.asha_set .. ":output:asha"
+    return "bluez_set.asha_" .. dev_info.asha_set .. ":output:" .. route.name
   end
   return dev_info.name .. ":" .. route.direction:lower () .. ":" .. route.name
 end
