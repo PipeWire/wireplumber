@@ -347,8 +347,7 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
       return FALSE;
     }
 
-    if (is_props && (c->type == WP_CONSTRAINT_TYPE_G_PROPERTY ||
-                     c->type == WP_CONSTRAINT_TYPE_WP_PROPERTY)) {
+    if (is_props && c->type == WP_CONSTRAINT_TYPE_G_PROPERTY) {
       g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
           "constraint type %d cannot apply to type '%s'",
           c->type, g_type_name (self->gtype));
@@ -746,6 +745,18 @@ wp_object_interest_matches (WpObjectInterest * self, gpointer object)
   }
 }
 
+/* WirePlumber properties fall back to the PipeWire and the global ones */
+static WpProperties *
+find_wp_property_props (const gchar * subject, WpProperties * wp_props,
+    WpProperties * pw_props, WpProperties * pw_global_props)
+{
+  if (wp_props && wp_properties_get (wp_props, subject))
+    return wp_props;
+  if (pw_props && wp_properties_get (pw_props, subject))
+    return pw_props;
+  return pw_global_props;
+}
+
 /*!
  * \brief A low-level version of wp_object_interest_matches().
  *
@@ -765,6 +776,10 @@ wp_object_interest_matches (WpObjectInterest * self, gpointer object)
  * If \a object is a WpStream, they are retrieved from the stream's node
  * instead, and constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked
  * against the properties returned by wp_stream_get_properties().
+ *
+ * Constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked against the
+ * first of the WirePlumber, PipeWire and global properties that has the
+ * subject, in this order.
  *
  * When \a flags contains WP_INTEREST_MATCH_FLAGS_CHECK_ALL, all the constraints
  * are checked and the returned value contains accurate information about which
@@ -856,8 +871,9 @@ wp_object_interest_matches_full (WpObjectInterest * self,
     switch (c->type) {
       case WP_CONSTRAINT_TYPE_PW_PROPERTY:
       case WP_CONSTRAINT_TYPE_WP_PROPERTY:
-        lookup_props = (c->type == WP_CONSTRAINT_TYPE_PW_PROPERTY) ?
-            pw_props : wp_props;
+        lookup_props = (c->type == WP_CONSTRAINT_TYPE_PW_PROPERTY) ? pw_props :
+            find_wp_property_props (c->subject, wp_props, pw_props,
+                pw_global_props);
         SPA_FALLTHROUGH;
 
       case WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY: {

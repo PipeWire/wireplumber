@@ -664,8 +664,10 @@ wp_object_manager_is_interested_in_global (WpObjectManager * self,
           GSIZE_TO_POINTER (global->type));
       *wanted_features = (WpObjectFeatures) GPOINTER_TO_UINT (ft);
 
-      /* force INFO to be present so that we can check PW_PROPERTIES constraints */
-      if (!(match & WP_INTEREST_MATCH_PW_PROPERTIES) &&
+      /* force INFO to be present so that we can check PW_PROPERTIES and
+         WP_PROPERTIES constraints */
+      if (!SPA_FLAG_IS_SET (match, (WP_INTEREST_MATCH_PW_PROPERTIES |
+                                    WP_INTEREST_MATCH_WP_PROPERTIES)) &&
             !(*wanted_features & WP_PIPEWIRE_OBJECT_FEATURE_INFO) &&
             g_type_is_a (global->type, WP_TYPE_PIPEWIRE_OBJECT))
         *wanted_features |= WP_PIPEWIRE_OBJECT_FEATURE_INFO;

@@ -760,6 +760,43 @@ test_object_interest_constraint_present_absent (TestFixture * f,
 }
 
 static void
+test_object_interest_wp_props_fallback (TestFixture * f, gconstpointer data)
+{
+  g_autoptr (WpProperties) props = wp_properties_new ("a", "pw", NULL);
+  g_autoptr (WpProperties) global_props = wp_properties_new (
+      "a", "global", "c", "global", NULL);
+  WpObjectInterest *i;
+
+  /* PipeWire properties first, then global properties */
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_WP_PROPERTY, "a", "=s", "pw", NULL);
+  TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
+
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_WP_PROPERTY, "a", "=s", "global", NULL);
+  TEST_EXPECT_NO_MATCH_WP_PROPS (i, props, global_props);
+
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_WP_PROPERTY, "c", "=s", "global", NULL);
+  TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
+
+  /* absent from all of them */
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_WP_PROPERTY, "d", "-",
+      WP_CONSTRAINT_TYPE_WP_PROPERTY, "d", "!s", "x", NULL);
+  TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
+
+  i = wp_object_interest_new (WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_WP_PROPERTY, "d", "+", NULL);
+  TEST_EXPECT_NO_MATCH_WP_PROPS (i, props, global_props);
+
+  /* never GObject properties */
+  i = wp_object_interest_new (TEST_TYPE_A,
+      WP_CONSTRAINT_TYPE_WP_PROPERTY, "test-string", "=s", "toast", NULL);
+  TEST_EXPECT_NO_MATCH (i);
+}
+
+static void
 test_object_interest_pw_props (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpProperties) props = NULL;
@@ -972,6 +1009,11 @@ main (int argc, char *argv[])
       TestFixture, NULL,
       test_object_interest_setup,
       test_object_interest_constraint_present_absent,
+      test_object_interest_teardown);
+
+  g_test_add ("/wp/object-interest/wp-props-fallback", TestFixture, NULL,
+      test_object_interest_setup,
+      test_object_interest_wp_props_fallback,
       test_object_interest_teardown);
 
   g_test_add ("/wp/object-interest/pw-props",
