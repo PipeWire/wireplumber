@@ -124,6 +124,7 @@ apply_route_props_hook = SimpleEventHook {
       route = Json.Raw (route):parse ()
 
       local route_info = dutils.find_route_info (dev_info, route, false)
+      migrateAshaRouteProps (dev_info, route_info)
       local props = getStoredRouteProps (dev_info, route_info)
 
       -- convert arrays to Json
@@ -306,15 +307,26 @@ function saveRouteProps (dev_info, route)
   state:save_after_timeout (state_table)
 end
 
+-- copies existing per-device route preferences to the ASHA set on first use
+function migrateAshaRouteProps (dev_info, route)
+  local key = routePropsKey (dev_info, route)
+  if state_table [key] or not dev_info.asha_set or
+      route.direction ~= "Output" then
+    return
+  end
+
+  local prefix = dev_info.name .. ":output:"
+  local value = state_table [prefix .. route.name] or
+      state_table [prefix .. route.name:gsub ("%-set%-", "-")]
+  if value then
+    state_table [key] = value
+    state:save_after_timeout (state_table)
+  end
+end
+
 function getStoredRouteProps (dev_info, route)
   local key = routePropsKey (dev_info, route)
   local value = state_table [key]
-  if not value and dev_info.asha_set and route.direction == "Output" then
-    -- Migrate existing per-device route preferences on first use.
-    local prefix = dev_info.name .. ":output:"
-    value = state_table [prefix .. route.name] or
-        state_table [prefix .. route.name:gsub ("%-set%-", "-")]
-  end
   if value then
     local json = Json.Raw (value)
     if json and json:is_object () then
