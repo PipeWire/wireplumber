@@ -220,7 +220,7 @@ component_rule_match_cb (gpointer data, const gchar * action, WpSpaJson * value,
 
 static ComponentData *
 component_data_new_from_json (WpSpaJson * json, WpProperties * features,
-    WpSpaJson * rules, GError ** error)
+    WpRules * rules, GError ** error)
 {
   g_autoptr (ComponentData) comp = NULL;
   g_autoptr (WpProperties) props = NULL;
@@ -241,8 +241,8 @@ component_data_new_from_json (WpSpaJson * json, WpProperties * features,
   comp->after = g_ptr_array_new_with_free_func (g_free);
 
   props = wp_properties_new_json (json);
-  if (rules && !wp_json_utils_match_rules (rules, props, component_rule_match_cb,
-          props, error))
+  if (rules && !wp_rules_match_properties (rules, props,
+          component_rule_match_cb, props, error))
     return NULL;
 
   if (!(comp->type = g_strdup (wp_properties_get (props, "type")))) {
@@ -343,7 +343,7 @@ struct _WpComponentArrayLoadTask
   /* the features profile */
   WpProperties *profile;
   /* the rules to apply on each component description */
-  WpSpaJson *rules;
+  WpRules *rules;
   /* all components that provide a feature; key: comp->provides, value: comp */
   GHashTable *feat_components;
   /* the final sorted list of components to load */
@@ -729,7 +729,7 @@ wp_component_array_load_task_finalize (GObject * object)
   g_clear_pointer (&self->feat_components, g_hash_table_unref);
   g_clear_pointer (&self->components, g_ptr_array_unref);
   g_clear_pointer (&self->profile, wp_properties_unref);
-  g_clear_pointer (&self->rules, wp_spa_json_unref);
+  g_clear_object (&self->rules);
   g_clear_pointer (&self->json, wp_spa_json_unref);
 
   G_OBJECT_CLASS (wp_component_array_load_task_parent_class)->finalize (object);
@@ -749,7 +749,7 @@ wp_component_array_load_task_class_init (WpComponentArrayLoadTaskClass * klass)
 
 static WpTransition *
 wp_component_array_load_task_new (WpSpaJson * json, WpProperties * profile,
-    WpSpaJson * rules, gpointer source_object, GCancellable * cancellable,
+    WpRules * rules, gpointer source_object, GCancellable * cancellable,
     GAsyncReadyCallback callback, gpointer callback_data)
 {
   WpTransition *t = wp_transition_new (wp_component_array_load_task_get_type (),
@@ -757,7 +757,7 @@ wp_component_array_load_task_new (WpSpaJson * json, WpProperties * profile,
   WpComponentArrayLoadTask *task = WP_COMPONENT_ARRAY_LOAD_TASK (t);
   task->json = wp_spa_json_ref (json);
   task->profile = wp_properties_ref (profile);
-  task->rules = rules ? wp_spa_json_ref (rules) : NULL;
+  task->rules = rules ? g_object_ref (rules) : NULL;
   return t;
 }
 
@@ -1102,7 +1102,7 @@ wp_internal_comp_loader_load (WpComponentLoader * self, WpCore * core,
   if (g_str_equal (type, "profile") || g_str_equal (type, "array")) {
     WpTransition *task = NULL;
     g_autoptr (WpSpaJson) components = NULL;
-    g_autoptr (WpSpaJson) rules = NULL;
+    g_autoptr (WpRules) rules = NULL;
     g_autoptr (WpProperties) profile = wp_properties_new_empty ();
 
     if (g_str_equal (type, "profile")) {
@@ -1111,6 +1111,7 @@ wp_internal_comp_loader_load (WpComponentLoader * self, WpCore * core,
       g_autoptr (WpConf) conf = wp_core_get_conf (core);
       g_autoptr (GPtrArray) inherited_set = g_ptr_array_new_with_free_func (g_free);
       g_autoptr (WpSpaJson) all_profiles_j = NULL;
+      g_autoptr (WpSpaJson) rules_json = NULL;
       g_autoptr (GError) error = NULL;
       const gchar *profile_name = component;
 
@@ -1127,7 +1128,15 @@ wp_internal_comp_loader_load (WpComponentLoader * self, WpCore * core,
       }
 
       components = wp_conf_get_section (conf, "wireplumber.components");
-      rules = wp_conf_get_section (conf, "wireplumber.components.rules");
+      rules_json = wp_conf_get_section (conf, "wireplumber.components.rules");
+      if (rules_json && wp_spa_json_is_array (rules_json)) {
+        g_autoptr (WpIterator) it = wp_spa_json_new_iterator (rules_json);
+        g_auto (GValue) item = G_VALUE_INIT;
+
+        rules = wp_rules_new (core);
+        for (; wp_iterator_next (it, &item); g_value_unset (&item))
+          wp_rules_add_json_rule (rules, g_value_get_boxed (&item));
+      }
     }
     else {
       /* component list is retrieved from args; profile features are empty */
