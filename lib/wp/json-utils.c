@@ -443,7 +443,7 @@ json_match_to_interest (WpSpaJson * json, WpCore * core, gboolean nested,
   g_autoptr (WpSpaJson) type_json = NULL;
   g_auto (GValue) item = G_VALUE_INIT;
   /* associations can only be made with globals */
-  GType gtype = nested ? WP_TYPE_GLOBAL_PROXY : WP_TYPE_OBJECT;
+  GType gtype = nested ? WP_TYPE_GLOBAL_PROXY : G_TYPE_NONE;
   gboolean empty = TRUE;
 
   if (!wp_spa_json_is_object (json)) {
@@ -514,7 +514,8 @@ json_match_to_interest (WpSpaJson * json, WpCore * core, gboolean nested,
  * of the object that has them (WP_CONSTRAINT_TYPE_WP_PROPERTY) by default.
  * The following keys have a special meaning:
  *  - `@type`: the object type of the interest, either as a GType name or
- *    without the "Wp" prefix (e.g. "node" for WpNode). Defaults to WpObject
+ *    without the "Wp" prefix (e.g. "node" for WpNode). Without it, the
+ *    interest matches objects of any type
  *  - `@gobject.` prefix: WP_CONSTRAINT_TYPE_G_PROPERTY constraint on the
  *    rest of the key
  *  - `@pw-global.` prefix: WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY constraint

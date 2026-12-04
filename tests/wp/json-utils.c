@@ -554,6 +554,13 @@ test_match_to_interest (void)
   g_assert_null (i);
   g_clear_error (&error);
 
+  /* without @type, properties alone match too */
+  i = interest_from_json ("{ media.class = \"Audio/Sink\" }", &error);
+  g_assert_no_error (error);
+  g_assert_cmphex (wp_object_interest_matches_full (i, 0, WP_TYPE_PROPERTIES,
+      NULL, props, NULL), ==, WP_INTEREST_MATCH_ALL);
+  g_clear_pointer (&i, wp_object_interest_unref);
+
   i = interest_from_json ("{ @typo.media.class = Audio/Sink }", &error);
   g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT);
   g_assert_null (i);
