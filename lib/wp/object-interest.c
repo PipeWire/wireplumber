@@ -347,16 +347,16 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
       return FALSE;
     }
 
-    if (is_props && c->type == WP_CONSTRAINT_TYPE_G_PROPERTY) {
-      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
-          "constraint type %d cannot apply to type '%s'",
-          c->type, g_type_name (self->gtype));
-      return FALSE;
-    }
-
     if (!c->subject) {
       g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
           "constraint subject cannot be NULL");
+      return FALSE;
+    }
+
+    if (is_props && c->type == WP_CONSTRAINT_TYPE_G_PROPERTY) {
+      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
+          "GObject property '%s' cannot apply to type '%s'",
+          c->subject, g_type_name (self->gtype));
       return FALSE;
     }
 

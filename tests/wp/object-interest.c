@@ -872,6 +872,18 @@ test_object_interest_validate (TestFixture * f, gconstpointer data)
   i = wp_object_interest_new (WP_TYPE_NODE, 32, "object.id", "+", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 
+  /* GObject property on properties */
+  {
+    g_autoptr (GError) error = NULL;
+    i = wp_object_interest_new (WP_TYPE_PROPERTIES,
+        WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "=u", 1, NULL);
+    g_assert_false (wp_object_interest_validate (i, &error));
+    g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT);
+    g_assert_cmpstr (error->message, ==,
+        "GObject property 'bound-id' cannot apply to type 'WpProperties'");
+    g_clear_pointer (&i, wp_object_interest_unref);
+  }
+
   /* bad verb; the varargs constructor would assert here */
   i = wp_object_interest_new_type (WP_TYPE_NODE);
   wp_object_interest_add_constraint (i, WP_CONSTRAINT_TYPE_PW_PROPERTY,
