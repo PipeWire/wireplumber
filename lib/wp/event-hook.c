@@ -347,7 +347,8 @@ wp_interest_event_hook_runs_for_event (WpEventHook * hook, WpEvent * event)
     interest = g_ptr_array_index (priv->interests, i);
     if (wp_object_interest_matches_full (interest,
             WP_INTEREST_MATCH_FLAGS_NONE,
-            WP_TYPE_EVENT, subject, properties, properties) == WP_INTEREST_MATCH_ALL)
+            WP_TYPE_EVENT, subject, NULL, properties, properties) ==
+            WP_INTEREST_MATCH_ALL)
         return TRUE;
   }
   return FALSE;
@@ -374,7 +375,7 @@ wp_interest_event_hook_get_matching_event_types (WpEventHook * hook)
   for (i = 0; i < priv->interests->len; i++) {
     WpObjectInterest *interest = g_ptr_array_index (priv->interests, i);
     if (wp_object_interest_matches_full (interest, WP_INTEREST_MATCH_FLAGS_NONE,
-        WP_TYPE_EVENT, NULL, NULL, NULL) & WP_INTEREST_MATCH_GTYPE) {
+        WP_TYPE_EVENT, NULL, NULL, NULL, NULL) & WP_INTEREST_MATCH_GTYPE) {
       g_autoptr (GPtrArray) values =
           wp_object_interest_find_defined_constraint_values (interest,
           WP_CONSTRAINT_TYPE_NONE, "event.type");

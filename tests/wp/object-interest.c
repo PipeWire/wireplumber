@@ -259,7 +259,8 @@ test_object_interest_teardown (TestFixture * f, gconstpointer data)
     g_assert_true (ret); \
     \
     g_assert_cmphex (wp_object_interest_matches_full (interest, 0, \
-        WP_TYPE_NODE, NULL, props, global_props), ==, WP_INTEREST_MATCH_ALL); \
+        WP_TYPE_NODE, NULL, NULL, props, global_props), ==, \
+        WP_INTEREST_MATCH_ALL); \
     \
     g_clear_pointer (&interest, wp_object_interest_unref); \
   } G_STMT_END
@@ -276,7 +277,8 @@ test_object_interest_teardown (TestFixture * f, gconstpointer data)
     g_assert_true (ret); \
     \
     g_assert_cmphex (wp_object_interest_matches_full (interest, 0, \
-        WP_TYPE_NODE, NULL, props, global_props), !=, WP_INTEREST_MATCH_ALL); \
+        WP_TYPE_NODE, NULL, NULL, props, global_props), !=, \
+        WP_INTEREST_MATCH_ALL); \
     \
     g_clear_pointer (&interest, wp_object_interest_unref); \
   } G_STMT_END
@@ -794,6 +796,19 @@ test_object_interest_wp_props_fallback (TestFixture * f, gconstpointer data)
   i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "test-string", "=s", "toast", NULL);
   TEST_EXPECT_NO_MATCH (i);
+
+  /* only the given WirePlumber properties, without any fallback */
+  {
+    g_autoptr (WpProperties) wp_props = wp_properties_new ("a", "wp", NULL);
+
+    i = wp_object_interest_new (NULL, WP_TYPE_NODE,
+        WP_CONSTRAINT_TYPE_WP_PROPERTY, "a", "=s", "wp",
+        WP_CONSTRAINT_TYPE_WP_PROPERTY, "c", "-",
+        WP_CONSTRAINT_TYPE_PW_PROPERTY, "a", "=s", "pw", NULL);
+    g_assert_cmphex (wp_object_interest_matches_full (i, 0, WP_TYPE_NODE, NULL,
+        wp_props, props, global_props), ==, WP_INTEREST_MATCH_ALL);
+    g_clear_pointer (&i, wp_object_interest_unref);
+  }
 }
 
 static void
@@ -815,7 +830,7 @@ test_object_interest_any_type (TestFixture * f, gconstpointer data)
   i = wp_object_interest_new (NULL, G_TYPE_NONE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "a", "=s", "b", NULL);
   g_assert_cmphex (wp_object_interest_matches_full (i, 0, WP_TYPE_PROPERTIES,
-      NULL, props, NULL), ==, WP_INTEREST_MATCH_ALL);
+      NULL, NULL, props, NULL), ==, WP_INTEREST_MATCH_ALL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, NULL);
 }
 

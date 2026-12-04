@@ -159,7 +159,8 @@ gboolean wp_object_interest_matches (WpObjectInterest * self, gpointer object);
 WP_API
 WpInterestMatch wp_object_interest_matches_full (WpObjectInterest * self,
     WpInterestMatchFlags flags, GType object_type, gpointer object,
-    WpProperties * pw_props, WpProperties * pw_global_props);
+    WpProperties * wp_props, WpProperties * pw_props,
+    WpProperties * pw_global_props);
 
 WP_API
 GPtrArray * wp_object_interest_find_defined_constraint_values (

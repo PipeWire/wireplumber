@@ -445,8 +445,8 @@ static gboolean
 interest_matches_props (WpObjectInterest * i, WpProperties * props,
     WpProperties * global_props)
 {
-  return wp_object_interest_matches_full (i, 0, WP_TYPE_NODE, NULL, props,
-      global_props) == WP_INTEREST_MATCH_ALL;
+  return wp_object_interest_matches_full (i, 0, WP_TYPE_NODE, NULL, NULL,
+      props, global_props) == WP_INTEREST_MATCH_ALL;
 }
 
 static void
@@ -558,7 +558,7 @@ test_match_to_interest (void)
   i = interest_from_json ("{ media.class = \"Audio/Sink\" }", &error);
   g_assert_no_error (error);
   g_assert_cmphex (wp_object_interest_matches_full (i, 0, WP_TYPE_PROPERTIES,
-      NULL, props, NULL), ==, WP_INTEREST_MATCH_ALL);
+      NULL, NULL, props, NULL), ==, WP_INTEREST_MATCH_ALL);
   g_clear_pointer (&i, wp_object_interest_unref);
 
   i = interest_from_json ("{ @typo.media.class = Audio/Sink }", &error);

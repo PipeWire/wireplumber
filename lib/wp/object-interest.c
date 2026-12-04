@@ -950,8 +950,8 @@ constraint_verb_in_range (gchar subj_type, const GValue * subj_val,
  *
  * If \a self is configured to match GObject subclasses, this is equivalent to
  * `wp_object_interest_matches_full (self, G_OBJECT_TYPE (object), object,
- * NULL, NULL)` and if it is configured to match WpProperties, this is
- * equivalent to `wp_object_interest_matches_full (self, self->gtype, NULL,
+ * NULL, NULL, NULL)` and if it is configured to match WpProperties, this is
+ * equivalent to `wp_object_interest_matches_full (self, self->gtype, NULL, NULL,
  * (WpProperties *) object, NULL);`. An interest of any type matches GObjects
  * here; use wp_object_interest_matches_full() to match properties with it.
  *
@@ -965,13 +965,13 @@ wp_object_interest_matches (WpObjectInterest * self, gpointer object)
 {
   if (g_type_is_a (self->gtype, WP_TYPE_PROPERTIES)) {
     g_return_val_if_fail (object != NULL, FALSE);
-    return wp_object_interest_matches_full (self, 0, self->gtype, NULL,
+    return wp_object_interest_matches_full (self, 0, self->gtype, NULL, NULL,
         (WpProperties *) object, NULL) == WP_INTEREST_MATCH_ALL;
   }
   else {
     g_return_val_if_fail (G_IS_OBJECT (object), FALSE);
     return wp_object_interest_matches_full (self, 0, G_OBJECT_TYPE (object),
-        object, NULL, NULL) == WP_INTEREST_MATCH_ALL;
+        object, NULL, NULL, NULL) == WP_INTEREST_MATCH_ALL;
   }
 }
 
@@ -990,13 +990,15 @@ find_wp_property_props (const gchar * subject, WpProperties * wp_props,
 static WpInterestMatch
 match_constraints (WpObjectInterest * self,
     WpInterestMatchFlags flags, GType object_type, gpointer object,
-    WpProperties * pw_props, WpProperties * pw_global_props)
+    WpProperties * wp_props, WpProperties * pw_props,
+    WpProperties * pw_global_props)
 {
   WpInterestMatch result = WP_INTEREST_MATCH_ALL;
   g_autoptr (WpProperties) props = NULL;
   g_autoptr (WpProperties) global_props = NULL;
-  g_autoptr (WpProperties) wp_props = NULL;
+  g_autoptr (WpProperties) stream_props = NULL;
   g_autoptr (WpNode) node = NULL;
+  gboolean only_wp_props = (wp_props != NULL);
   struct constraint *c;
 
   /* check if the GType matches; G_TYPE_NONE matches any type */
@@ -1010,7 +1012,8 @@ match_constraints (WpObjectInterest * self,
     /* streams have their own properties; the PipeWire ones come from the node */
     if (WP_IS_STREAM (object)) {
       WpStream *stream = (WpStream *) object;
-      wp_props = wp_stream_get_properties (stream);
+      if (!wp_props)
+        wp_props = stream_props = wp_stream_get_properties (stream);
       proxy = node = wp_stream_get_node (stream);
     }
 
@@ -1044,9 +1047,13 @@ match_constraints (WpObjectInterest * self,
     switch (c->type) {
       case WP_CONSTRAINT_TYPE_PW_PROPERTY:
       case WP_CONSTRAINT_TYPE_WP_PROPERTY:
-        lookup_props = (c->type == WP_CONSTRAINT_TYPE_PW_PROPERTY) ? pw_props :
-            find_wp_property_props (c->subject, wp_props, pw_props,
-                pw_global_props);
+        if (c->type == WP_CONSTRAINT_TYPE_PW_PROPERTY)
+          lookup_props = pw_props;
+        else if (only_wp_props)
+          lookup_props = wp_props;
+        else
+          lookup_props = find_wp_property_props (c->subject, wp_props, pw_props,
+              pw_global_props);
         SPA_FALLTHROUGH;
 
       case WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY: {
@@ -1153,7 +1160,8 @@ static gboolean
 match_global (struct associated * a, WpGlobal * global)
 {
   return global && wp_object_interest_matches_full (a->interest, 0,
-      global->type, NULL, NULL, global->properties) == WP_INTEREST_MATCH_ALL;
+      global->type, NULL, NULL, NULL, global->properties) ==
+      WP_INTEREST_MATCH_ALL;
 }
 
 /* checks the global that the object refers to with a->key or, if referenced,
@@ -1206,16 +1214,18 @@ match_associated (WpObjectInterest * self, struct associated * a,
  * retrieved from \a object by calling wp_pipewire_object_get_properties() and
  * wp_global_proxy_get_global_properties() respectively.
  * If \a object is a WpStream, they are retrieved from the stream's node
- * instead, and constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked
- * against the properties returned by wp_stream_get_properties().
+ * instead, and the WirePlumber properties are the ones returned by
+ * wp_stream_get_properties(), unless \a wp_props is given.
  *
- * Constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked against the
- * first of the WirePlumber, PipeWire and global properties that has the
- * subject, in this order.
+ * Constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY are checked against
+ * \a wp_props only, if given. Otherwise, they are checked against the first of
+ * the WirePlumber, PipeWire and global properties that has the subject, in
+ * this order.
  *
  * If \a self has associations (see wp_object_interest_add_associated() and
  * wp_object_interest_add_referenced()), they are checked on the global properties of the object, and a failure is
- * reported as a mismatch of WP_INTEREST_MATCH_PW_GLOBAL_PROPERTIES.
+ * reported as a mismatch of WP_INTEREST_MATCH_PW_GLOBAL_PROPERTIES. Without
+ * \a object and \a pw_global_props, they are checked on \a wp_props.
  *
  * When \a flags contains WP_INTEREST_MATCH_FLAGS_CHECK_ALL, all the constraints
  * are checked and the returned value contains accurate information about which
@@ -1232,6 +1242,8 @@ match_associated (WpObjectInterest * self, struct associated * a,
  * \param object (type GObject)(transfer none)(nullable): the object to be used for
  *   checking constraints of type WP_CONSTRAINT_TYPE_G_PROPERTY and
  *   WP_CONSTRAINT_TYPE_WP_PROPERTY
+ * \param wp_props (transfer none)(nullable): the properties to be used for
+ *   checking constraints of type WP_CONSTRAINT_TYPE_WP_PROPERTY (Since 0.6.0)
  * \param pw_props (transfer none)(nullable): the properties to be used for
  *   checking constraints of type WP_CONSTRAINT_TYPE_PW_PROPERTY
  * \param pw_global_props (transfer none)(nullable): the properties to be used for
@@ -1244,7 +1256,8 @@ match_associated (WpObjectInterest * self, struct associated * a,
 WpInterestMatch
 wp_object_interest_matches_full (WpObjectInterest * self,
     WpInterestMatchFlags flags, GType object_type, gpointer object,
-    WpProperties * pw_props, WpProperties * pw_global_props)
+    WpProperties * wp_props, WpProperties * pw_props,
+    WpProperties * pw_global_props)
 {
   g_autoptr (GError) error = NULL;
   g_autoptr (WpProperties) global_props = NULL;
@@ -1260,8 +1273,8 @@ wp_object_interest_matches_full (WpObjectInterest * self,
     return WP_INTEREST_MATCH_NONE;
   }
 
-  result = match_constraints (self, flags, object_type, object, pw_props,
-      pw_global_props);
+  result = match_constraints (self, flags, object_type, object, wp_props,
+      pw_props, pw_global_props);
 
   if (self->associated.size == 0 ||
       !(result & WP_INTEREST_MATCH_GTYPE) ||
@@ -1275,6 +1288,9 @@ wp_object_interest_matches_full (WpObjectInterest * self,
   if (!pw_global_props && WP_IS_GLOBAL_PROXY (object))
     pw_global_props = global_props =
         wp_global_proxy_get_global_properties (WP_GLOBAL_PROXY (object));
+  /* properties without an object hold the ids of the associated globals */
+  if (!pw_global_props && !object)
+    pw_global_props = wp_props;
 
   pw_array_for_each (a, &self->associated) {
     if (!pw_global_props || !match_associated (self, a, pw_global_props)) {

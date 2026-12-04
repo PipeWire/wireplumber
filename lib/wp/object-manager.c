@@ -656,7 +656,7 @@ wp_object_manager_is_interested_in_global (WpObjectManager * self,
     /* check all constraints */
     WpInterestMatch match = wp_object_interest_matches_full (interest,
         WP_INTEREST_MATCH_FLAGS_CHECK_ALL, global->type, global->proxy,
-        NULL, global->properties);
+        NULL, NULL, global->properties);
 
     /* and consider the manager interested if the type and the globals match...
        if pw_properties / g_properties fail, that's ok because they are not
