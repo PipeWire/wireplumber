@@ -149,6 +149,7 @@ include:
       if [ -n "$FDO_CI_CONCURRENT" ]; then
          NINJA_ARGS="-j$FDO_CI_CONCURRENT $NINJA_ARGS"
          export NINJA_ARGS
+         export MESON_TESTTHREADS="$FDO_CI_CONCURRENT"
       fi
     # Build pipewire
     # Fedora also ships that, but without the test plugins that we need...
