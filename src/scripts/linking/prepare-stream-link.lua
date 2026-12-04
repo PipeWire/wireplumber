@@ -63,7 +63,7 @@ SimpleEventHook {
       if target ~= nil and stream_peer.id == target.id then
         log:debug (stream, "... already linked to proper target")
 
-        -- Check this also here, in case in default targets changed
+        -- The default may have changed since the stream was linked
         if Settings.get_boolean ("linking.follow-default-target") and
             event:get_data ("is-node-defined-target") == true then
           stream_utils.check_follow_default (stream, target,

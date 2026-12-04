@@ -103,11 +103,20 @@ AsyncEventHook {
           transition:return_error ("failed to create stream link")
           return
         end
+        local first_link = not stream_utils.linked_once [stream_id]
         stream_utils.linked_once [stream_id] = true
+
+        local source = event:get_source ()
+        -- prepare-stream-link only checks streams already linked before
+        if Settings.get_boolean ("linking.follow-default-target") and
+            event:get_data ("is-node-defined-target") == true then
+          stream_utils.check_follow_default (stream, target,
+              source:call ("get-object-manager", "stream"),
+              source:call ("get-object-manager", "metadata"), first_link)
+        end
 
         -- A link can also fail after it has been created, when the nodes fail
         -- to negotiate a format. Both clients need to hear about it.
-        local source = event:get_source ()
         stream_link:connect ("link-error", function (sl, error_msg)
           log:info (stream, "link failed: " .. tostring (error_msg))
           stream_utils.send_client_error (stream, source, -32, error_msg)

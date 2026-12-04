@@ -191,7 +191,8 @@ function module.can_link (stream, target, stream_om)
   return can_link_filter_check (target, 0)
 end
 
-function module.check_follow_default (stream, target, stream_om, metadata_om)
+function module.check_follow_default (stream, target, stream_om, metadata_om,
+    first_link)
   local stream_props = stream:get_properties ()
   local reconnect =
       not module.get_boolean_property (stream_props, "dont-reconnect")
@@ -201,10 +202,21 @@ function module.check_follow_default (stream, target, stream_om, metadata_om)
     if default_streams ~= nil then
       local target_media_class = module.get_target_media_class (stream)
       if target_media_class ~= nil then
-        local default_stream = default_streams:call (
-            "get-default-stream", target_media_class)
-        if default_stream ~= nil and target:get_node_bound_id () ==
-            default_stream:get_node_bound_id () then
+        local follows
+        if first_link then
+          local default_stream = default_streams:call (
+              "get-default-stream", target_media_class)
+          follows = default_stream ~= nil and target:get_node_bound_id () ==
+              default_stream:get_node_bound_id ()
+        else
+          -- recreating a node moves the default briefly to the next in
+          -- priority, so later links compare against the configured default
+          local configured_default = default_streams:call (
+              "get-default-configured-node-name", target_media_class)
+          follows = configured_default ~= nil and
+              target:get_property ("node.name") == configured_default
+        end
+        if follows then
           local metadata = metadata_om:lookup {
             Constraint { "metadata.name", "=", "default" },
           }
