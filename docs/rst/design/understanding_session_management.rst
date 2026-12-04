@@ -57,6 +57,38 @@ For that reason, for example, audio devices are organized into *profiles* and
 *routes*, which allow setting them up to serve a specific use case. These
 need to be configured and managed by the session manager.
 
+.. _design_device_profiles_and_routes:
+
+A **device profile** selects which nodes the device exposes and how they are
+configured. Only one profile is active at a time and switching profiles
+destroys the device's nodes and creates new ones. For example, a sound card may
+offer "Analog Stereo Duplex", "Digital Stereo (HDMI) Output" and "Off"
+profiles, while a Bluetooth headset may offer a high quality playback-only
+profile (A2DP) and a lower quality profile that also enables the microphone
+(HSP/HFP).
+
+.. note::
+
+   Device profiles are not related to the WirePlumber configuration profiles
+   described in :ref:`config_components_and_profiles`.
+
+A **route** is a physical input or output of the device that a node of the
+active profile plays to or captures from, such as the speakers, the headphones
+jack, the internal microphone or the headset microphone. Several routes can
+belong to the same node, but only one of them is active for that node at a
+time. Routes are what PulseAudio calls *ports*. Each route reports its
+availability (for example, whether headphones are plugged in through jack
+detection) and its priority, and it carries the hardware volume, mute state
+and channel volumes of that input or output.
+
+In PipeWire, profiles and routes are device parameters (``EnumProfile`` /
+``Profile`` and ``EnumRoute`` / ``Route``). WirePlumber selects the best
+profile and routes when a device appears or when route availability changes,
+restores the ones that the user selected last, together with the route
+volumes (see :ref:`state_locations`), and lets the user change them, for
+instance with ``wpctl set-profile`` and ``wpctl set-route``
+(see :ref:`man_wpctl`).
+
 3. Client Access Control
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
