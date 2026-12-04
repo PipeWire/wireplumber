@@ -657,6 +657,8 @@ function prepareDevice(parent, id, obj_type, factory, properties)
     local f = properties["device.form-factor"]
     local c = properties["device.class"]
     local n = properties["api.alsa.card.name"]
+    local b = properties["device.bus"]
+    local v = properties["device.vendor.id"]
 
     if n == "Loopback" then
       d = I18n.gettext("Loopback")
@@ -664,6 +666,9 @@ function prepareDevice(parent, id, obj_type, factory, properties)
       d = I18n.gettext("Built-in Audio")
     elseif c == "modem" then
       d = I18n.gettext("Modem")
+    -- PCI sound cards by NVIDIA, AMD and Intel that are not built-in are graphics cards
+    elseif b == "pci" and (v == "0x10de" or v == "0x1002" or v == "0x8086") then
+      d = I18n.gettext("Graphics Card")
     end
 
     d = d or properties["device.product.name"]
