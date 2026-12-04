@@ -797,6 +797,29 @@ test_object_interest_wp_props_fallback (TestFixture * f, gconstpointer data)
 }
 
 static void
+test_object_interest_any_type (TestFixture * f, gconstpointer data)
+{
+  g_autoptr (WpProperties) props = wp_properties_new ("a", "b", NULL);
+  WpObjectInterest *i;
+
+  /* GObjects of any type */
+  i = wp_object_interest_new (NULL, G_TYPE_NONE,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "=s", "toast", NULL);
+  TEST_EXPECT_MATCH (i);
+
+  i = wp_object_interest_new (NULL, G_TYPE_NONE,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "=s", "fail", NULL);
+  TEST_EXPECT_NO_MATCH (i);
+
+  /* properties too */
+  i = wp_object_interest_new (NULL, G_TYPE_NONE,
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "a", "=s", "b", NULL);
+  g_assert_cmphex (wp_object_interest_matches_full (i, 0, WP_TYPE_PROPERTIES,
+      NULL, props, NULL), ==, WP_INTEREST_MATCH_ALL);
+  TEST_EXPECT_MATCH_WP_PROPS (i, props, NULL);
+}
+
+static void
 test_object_interest_pw_props (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpProperties) props = NULL;
@@ -1026,6 +1049,11 @@ main (int argc, char *argv[])
   g_test_add ("/wp/object-interest/wp-props-fallback", TestFixture, NULL,
       test_object_interest_setup,
       test_object_interest_wp_props_fallback,
+      test_object_interest_teardown);
+
+  g_test_add ("/wp/object-interest/any-type", TestFixture, NULL,
+      test_object_interest_setup,
+      test_object_interest_any_type,
       test_object_interest_teardown);
 
   g_test_add ("/wp/object-interest/pw-props",

@@ -179,7 +179,8 @@ wp_object_interest_new_valist (WpCore * core, GType gtype, va_list *args)
  *
  * \ingroup wpobjectinterest
  * \param core (nullable): the core that the interest is used with, or NULL
- * \param gtype the type of the object to declare interest in
+ * \param gtype the type of the object to declare interest in, or G_TYPE_NONE
+ *   to declare interest in objects of any type
  * \returns (transfer full): the new object interest
  */
 WpObjectInterest *
@@ -551,7 +552,8 @@ wp_object_interest_validate (WpObjectInterest * self, GError ** error)
   if (self->valid)
     return TRUE;
 
-  if (!G_TYPE_IS_OBJECT (self->gtype) && !G_TYPE_IS_INTERFACE (self->gtype) &&
+  if (self->gtype != G_TYPE_NONE &&
+          !G_TYPE_IS_OBJECT (self->gtype) && !G_TYPE_IS_INTERFACE (self->gtype) &&
           !g_type_is_a (self->gtype, WP_TYPE_PROPERTIES) &&
           !g_type_is_a (self->gtype, WP_TYPE_EVENT)) {
     g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
@@ -950,7 +952,8 @@ constraint_verb_in_range (gchar subj_type, const GValue * subj_val,
  * `wp_object_interest_matches_full (self, G_OBJECT_TYPE (object), object,
  * NULL, NULL)` and if it is configured to match WpProperties, this is
  * equivalent to `wp_object_interest_matches_full (self, self->gtype, NULL,
- * (WpProperties *) object, NULL);`
+ * (WpProperties *) object, NULL);`. An interest of any type matches GObjects
+ * here; use wp_object_interest_matches_full() to match properties with it.
  *
  * \ingroup wpobjectinterest
  * \param self the object interest
@@ -996,8 +999,8 @@ match_constraints (WpObjectInterest * self,
   g_autoptr (WpNode) node = NULL;
   struct constraint *c;
 
-  /* check if the GType matches */
-  if (!g_type_is_a (object_type, self->gtype))
+  /* check if the GType matches; G_TYPE_NONE matches any type */
+  if (self->gtype != G_TYPE_NONE && !g_type_is_a (object_type, self->gtype))
     result &= ~WP_INTEREST_MATCH_GTYPE;
 
   /* prepare for constraint lookups on proxy properties */
