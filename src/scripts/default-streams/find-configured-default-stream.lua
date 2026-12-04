@@ -53,7 +53,8 @@ SimpleEventHook {
 
     local streams_om = source:call ("get-object-manager", "stream")
     local found = stream_utils.find_stored (streams_om, available_stream_ids,
-        configured_val.name, configured_val.stream)
+        configured_val.name, configured_val.stream, configured_val.product,
+        configured_val.port)
 
     if found then
       local priority = 30000 + stream_utils.get_session_priority (found)

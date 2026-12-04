@@ -100,7 +100,8 @@ restore_stream_target_hook = SimpleEventHook {
     local metadata_om = source:call ("get-object-manager", "metadata")
 
     local target = stream_utils.find_stored (streams_om, nil,
-        stored_values.target, stored_values.stream)
+        stored_values.target, stored_values.stream, stored_values.product,
+        stored_values.port)
     local target_serial = target and target:get_property ("object.serial")
     local metadata = metadata_om:lookup {
       Constraint { "metadata.name", "=", "default" }
@@ -164,6 +165,8 @@ store_stream_target_hook = SimpleEventHook {
 
     -- find the name of the target node
     local target_name = nil
+    local target_product = nil
+    local target_port = nil
     if target_object and target_object ~= "-1" then
       for candidate in streams_om:iterate { type = "Stream" } do
         local matches
@@ -177,6 +180,8 @@ store_stream_target_hook = SimpleEventHook {
         end
         if matches then
           target_name = candidate:get_property ("node.name")
+          target_product = candidate:get_property ("hdmi.product.name")
+          target_port = candidate:get_property ("hdmi.port-id")
           break
         end
       end
@@ -202,8 +207,8 @@ store_stream_target_hook = SimpleEventHook {
           tostring (stream_props ["node.name"]) .. " -> " ..
           tostring (target_name) .. ":" .. tostring (target_group))
 
-      saveStreamTarget (key, target_name and
-          { target = target_name, stream = target_group })
+      saveStreamTarget (key, target_name and { target = target_name,
+          stream = target_group, product = target_product, port = target_port })
 
       ::next_stream::
     end

@@ -45,7 +45,7 @@ find_stored_default_stream_hook = SimpleEventHook {
     local streams_om = source:call ("get-object-manager", "stream")
     for i, v in ipairs (stored) do
       local stream = stream_utils.find_stored (streams_om, available_stream_ids,
-          v.name, v.stream)
+          v.name, v.stream, v.product, v.port)
       if stream then
         -- the position in the stack alone decides; priority.session is
         -- deliberately left out so that it cannot override the user's history
@@ -64,6 +64,16 @@ find_stored_default_stream_hook = SimpleEventHook {
     end
   end
 }
+
+-- Find the ELD product name and port if the stream is on an HDMI output
+function findEld (source, name, group)
+  local streams_om = source:call ("get-object-manager", "stream")
+  local stream = stream_utils.find_stored (streams_om, nil, name, group)
+  if stream then
+    return stream:get_property ("hdmi.product.name"),
+        stream:get_property ("hdmi.port-id")
+  end
+end
 
 store_configured_default_streams_hook = SimpleEventHook {
   name = "default-streams/store-configured-default-streams",
@@ -85,7 +95,17 @@ store_configured_default_streams_hook = SimpleEventHook {
 
     if new_value then
       local parsed = Json.Raw (new_value):parse ()
-      new_value = { ["name"] = parsed ["name"], ["stream"] = parsed ["stream"] }
+      new_value = { ["name"] = parsed ["name"],
+                    ["stream"] = parsed ["stream"],
+                    ["product"] = parsed ["product"],
+                    ["port"] = parsed ["port"] }
+      if not new_value.product then
+        new_value.product, new_value.port = findEld (event:get_source (), new_value.name, new_value.stream)
+        if new_value.product then
+          event:get_subject ():set (0, props ["event.subject.key"],
+              "Spa:String:JSON", Json.Object (new_value):to_string ())
+        end
+      end
     end
 
     if new_value and new_value.name then
@@ -94,7 +114,13 @@ store_configured_default_streams_hook = SimpleEventHook {
 
       -- find if the current configured value is already in the stack
       for i, v in ipairs (stored) do
-        if v.name == new_value.name and v.stream == new_value.stream then
+        local same
+        if new_value.product and v.product then
+          same = v.product == new_value.product and v.port == new_value.port
+        else
+          same = v.name == new_value.name and v.stream == new_value.stream
+        end
+        if same then
           pos = i
           break
         end
@@ -150,8 +176,9 @@ function collectStored (def_stream_type)
     local v = state_table [key]
     if v then
       local parsed = Json.Raw (v):parse ()
-      table.insert (stored,
-          { ["name"] = parsed ["name"], ["stream"] = parsed ["stream"] })
+      table.insert (stored, { ["name"] = parsed ["name"],
+          ["stream"] = parsed ["stream"], ["product"] = parsed ["product"],
+          ["port"] = parsed ["port"] })
     end
     key = key_base .. "." .. tostring (index)
     index = index + 1

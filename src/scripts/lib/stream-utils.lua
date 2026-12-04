@@ -13,14 +13,39 @@ local module = {}
 local audio_interest = Interest { type = "AudioStream" }
 local video_interest = Interest { type = "VideoStream" }
 
-function module.find_stored (streams_om, ids, name, group)
+local function storedScore (stream, name, group, product, port)
+  local same_name = stream:get_property ("node.name") == name
+  if product then
+    if stream:get_property ("hdmi.product.name") ~= product then
+      return 0
+    end
+    local score = 4
+    if port and stream:get_property ("hdmi.port-id") == port then
+      score = score + 2
+    end
+    if same_name then
+      score = score + 1
+    end
+    return score
+  end
+  if same_name and (group == nil or stream:get_port_group () == group) then
+    return 1
+  end
+  return 0
+end
+
+-- Returns the stream that best matches a stored one
+function module.find_stored (streams_om, ids, name, group, product, port)
+  local best, best_score = nil, 0
   for stream in streams_om:iterate { type = "Stream" } do
-    if (ids == nil or cutils.arrayContains (ids, stream.id)) and
-        stream:get_property ("node.name") == name and
-        (group == nil or stream:get_port_group () == group) then
-      return stream
+    if ids == nil or cutils.arrayContains (ids, stream.id) then
+      local score = storedScore (stream, name, group, product, port)
+      if score > best_score then
+        best, best_score = stream, score
+      end
     end
   end
+  return best
 end
 
 function module.get_media_type (stream)
