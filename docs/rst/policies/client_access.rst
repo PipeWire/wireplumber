@@ -233,8 +233,9 @@ Three kinds of match are available:
        object's stream, PipeWire and global properties that has them, unless
        they start with ``@``: ``@type`` sets the object type, the
        ``@gobject.``, ``@pw-global.`` and ``@pw.`` prefixes only match
-       GObject, global or PipeWire properties, and the ``@wp.`` prefix is the
-       same as no prefix.
+       GObject, global or PipeWire properties, the ``@wp.`` prefix is the same
+       as no prefix, and the ``@associated.`` and ``@referenced.`` prefixes
+       match the globals that the object refers to and that refer to it.
    * - Interest match with a callback
      - A :ref:`WpObjectInterest <lua_object_interest_api>` plus a function that
        is called with the permission manager, the client and the matched

@@ -154,6 +154,48 @@ its ports and to its node. Keys starting with ``@`` restrict the type of the
 objects or the properties that are matched. See
 :ref:`policies_client_access_pm` for the details.
 
+Rules can also match objects by the globals they refer to, with the
+``@associated.`` prefix, or by the globals that refer to them, with the
+``@referenced.`` prefix. The rest of the key is the property that holds the id
+of the other global, and the value is a match object for that global. For
+example, this rule gives read access to the ports of the nodes owned by
+unrestricted clients, and to the nodes that are linked:
+
+.. code-block::
+
+   rules = [
+     {
+       matches = [
+         {
+           @type = port
+           @associated.node.id = {
+             @type = node
+             @associated.client.id = {
+               @type = client
+               pipewire.access = "unrestricted"
+             }
+           }
+         }
+         {
+           @type = node
+           @referenced.link.input.node = {
+             @type = link
+           }
+         }
+       ]
+       actions = {
+         set-permissions = "r"
+       }
+     }
+   ]
+
+The other globals are only checked on their global properties, so the keys of
+their match objects match global properties. A client has few of them, such as
+``pipewire.access`` and ``pipewire.sec.*``, and these cannot be changed by the
+client itself. Keep in mind that PipeWire lets the creator of an object with
+``object.linger`` set choose its ``client.id``; add ``object.linger = !true``
+to the rule to ignore such objects.
+
 Going further
 -------------
 

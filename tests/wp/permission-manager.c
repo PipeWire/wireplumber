@@ -241,6 +241,77 @@ test_permission_manager_stream (TestFixture * f, gconstpointer data)
   g_assert_cmphex (get_permissions (f, other_port_id), ==, 0);
 }
 
+/* matches the streams of the node with a rule on its owner, which is either
+   the client of the base core or another client */
+static void
+check_owner_rules (TestFixture * f, gboolean owner)
+{
+  g_autoptr (WpNode) node = NULL;
+  g_autoptr (WpStreamManager) sm = NULL;
+  g_autoptr (WpPermissionManager) pm = NULL;
+  g_autofree gchar *rules = NULL;
+  guint32 node_id, port_id, owner_id;
+  guint32 perms = owner ? PW_PERM_R | PW_PERM_X : 0;
+
+  {
+    g_autoptr (WpTestServerLocker) lock =
+        wp_test_server_locker_new (&f->base.server);
+
+    g_assert_cmpint (pw_context_add_spa_lib (f->base.server.context,
+            "audiotestsrc", "audiotestsrc/libspa-audiotestsrc"), ==, 0);
+    if (!test_is_spa_lib_installed (&f->base, "audiotestsrc")) {
+      g_test_skip ("The pipewire audiotestsrc factory was not found");
+      return;
+    }
+    g_assert_nonnull (pw_context_load_module (f->base.server.context,
+            "libpipewire-module-adapter", NULL, NULL));
+  }
+
+  /* the node is owned by the client of the base core */
+  node = create_stream_node (f, "Test Camera", "Camera");
+  node_id = wp_proxy_get_bound_id (WP_PROXY (node));
+  port_id = get_node_port_id (f, node_id);
+  owner_id = owner ? wp_connection_get_own_bound_id (
+      wp_core_get_connection (f->base.core)) :
+      wp_proxy_get_bound_id (WP_PROXY (f->client));
+
+  sm = wp_stream_manager_new (f->base.core);
+  test_object_activate (&f->base, WP_OBJECT (sm), WP_OBJECT_FEATURES_ALL);
+
+  wp_client_update_permissions (f->client, 2,
+      PW_ID_ANY, 0, PW_ID_CORE, PW_PERM_ALL);
+  sync_core (f);
+
+  /* the streams of the nodes owned by the given client */
+  rules = g_strdup_printf ("[{ matches = [{ @type = stream, "
+      "@associated.client.id = { object.id = %u } }] "
+      "actions = { set-permissions = \"rx\" } }]", owner_id);
+  pm = wp_permission_manager_new (f->base.core);
+  wp_permission_manager_set_default_permissions (pm, PW_PERM_INVALID);
+  g_assert_cmpuint (wp_permission_manager_add_rules_match (pm,
+      wp_spa_json_new_from_string (rules)), !=, SPA_ID_INVALID);
+  test_object_activate (&f->base, WP_OBJECT (pm), WP_OBJECT_FEATURES_ALL);
+
+  wp_client_attach_permission_manager (f->client, pm);
+  sync_core (f);
+
+  g_assert_cmphex (get_permissions (f, node_id), ==, perms);
+  g_assert_cmphex (get_permissions (f, port_id), ==, perms);
+}
+
+static void
+test_permission_manager_owner_rules (TestFixture * f, gconstpointer data)
+{
+  check_owner_rules (f, TRUE);
+}
+
+static void
+test_permission_manager_other_owner_rules (TestFixture * f,
+    gconstpointer data)
+{
+  check_owner_rules (f, FALSE);
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -263,6 +334,14 @@ main (gint argc, gchar *argv[])
       GINT_TO_POINTER (TRUE),
       test_permission_manager_setup,
       test_permission_manager_stream,
+      test_permission_manager_teardown);
+  g_test_add ("/wp/permission-manager/owner-rules", TestFixture, NULL,
+      test_permission_manager_setup,
+      test_permission_manager_owner_rules,
+      test_permission_manager_teardown);
+  g_test_add ("/wp/permission-manager/other-owner-rules", TestFixture, NULL,
+      test_permission_manager_setup,
+      test_permission_manager_other_owner_rules,
       test_permission_manager_teardown);
 
   return g_test_run ();
