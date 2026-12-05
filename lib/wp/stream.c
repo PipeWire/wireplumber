@@ -1011,7 +1011,7 @@ wp_stream_new_ports_iterator (WpStream *self)
   g_return_val_if_fail (priv->ports_om, NULL);
 
   /* the object manager already holds only this stream's ports */
-  interest = wp_object_interest_new (WP_TYPE_PORT,
+  interest = wp_object_interest_new (NULL, WP_TYPE_PORT,
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, PW_KEY_PORT_MONITOR, "!s", "true",
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, PW_KEY_PORT_CONTROL, "!s", "true",
       NULL);
@@ -1039,7 +1039,7 @@ wp_stream_new_monitor_ports_iterator (WpStream *self)
   g_return_val_if_fail (priv->ports_om, NULL);
 
   /* the object manager already holds only this stream's ports */
-  interest = wp_object_interest_new (WP_TYPE_PORT,
+  interest = wp_object_interest_new (NULL, WP_TYPE_PORT,
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, PW_KEY_PORT_MONITOR, "=s", "true",
       NULL);
   return wp_object_manager_new_filtered_iterator_full (priv->ports_om,
@@ -1066,7 +1066,7 @@ wp_stream_new_control_ports_iterator (WpStream *self)
   g_return_val_if_fail (priv->ports_om, NULL);
 
   /* the object manager already holds only this stream's ports */
-  interest = wp_object_interest_new (WP_TYPE_PORT,
+  interest = wp_object_interest_new (NULL, WP_TYPE_PORT,
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, PW_KEY_PORT_CONTROL, "=s", "true",
       NULL);
   return wp_object_manager_new_filtered_iterator_full (priv->ports_om,

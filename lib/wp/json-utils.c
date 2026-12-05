@@ -473,7 +473,7 @@ wp_json_utils_match_to_interest (WpSpaJson * json, GError ** error)
     }
   }
 
-  interest = wp_object_interest_new_type (gtype);
+  interest = wp_object_interest_new_type (NULL, gtype);
   it = wp_spa_json_new_iterator (json);
 
   for (; wp_iterator_next (it, &item); g_value_unset (&item)) {

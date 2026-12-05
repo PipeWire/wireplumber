@@ -412,7 +412,7 @@ wp_interest_event_hook_class_init (WpInterestEventHookClass * klass)
 /*!
  * \brief Equivalent to:
  * \code
- * WpObjectInterest *i = wp_object_interest_new (WP_TYPE_EVENT, ...);
+ * WpObjectInterest *i = wp_object_interest_new (NULL, WP_TYPE_EVENT, ...);
  * wp_interest_event_hook_add_interest_full (self, i);
  * \endcode
  *
@@ -432,7 +432,7 @@ wp_interest_event_hook_add_interest (WpInterestEventHook * self, ...)
   g_return_if_fail (WP_IS_INTEREST_EVENT_HOOK (self));
 
   va_start (args, self);
-  interest = wp_object_interest_new_valist (WP_TYPE_EVENT, &args);
+  interest = wp_object_interest_new_valist (NULL, WP_TYPE_EVENT, &args);
   wp_interest_event_hook_add_interest_full (self, interest);
   va_end (args);
 }

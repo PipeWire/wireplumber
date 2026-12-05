@@ -98,7 +98,7 @@ attach_permission_manager (TestFixture * f, guint32 default_perms)
   pm = wp_permission_manager_new (f->base.core);
   wp_permission_manager_set_default_permissions (pm, default_perms);
   wp_permission_manager_add_interest_match_simple (pm, PW_PERM_ALL,
-      wp_object_interest_new (WP_TYPE_CLIENT,
+      wp_object_interest_new (NULL, WP_TYPE_CLIENT,
           WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "=u", client_id, NULL));
   test_object_activate (&f->base, WP_OBJECT (pm), WP_OBJECT_FEATURES_ALL);
 
@@ -222,7 +222,7 @@ test_permission_manager_stream (TestFixture * f, gconstpointer data)
         "actions = { set-permissions = \"rx\" } }]"));
   } else {
     wp_permission_manager_add_interest_match_simple (pm, PW_PERM_R | PW_PERM_X,
-        wp_object_interest_new (WP_TYPE_STREAM,
+        wp_object_interest_new (NULL, WP_TYPE_STREAM,
             WP_CONSTRAINT_TYPE_WP_PROPERTY, "media.role", "=s", "Camera",
             NULL));
   }

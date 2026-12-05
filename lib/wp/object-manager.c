@@ -288,7 +288,7 @@ wp_object_manager_new (WpCore * core)
 /*!
  * \brief Equivalent to:
  * \code
- * WpObjectInterest *i = wp_object_interest_new (gtype, ...);
+ * WpObjectInterest *i = wp_object_interest_new (NULL, gtype, ...);
  * wp_object_manager_add_interest_full (self, i);
  * \endcode
  *
@@ -309,7 +309,7 @@ wp_object_manager_add_interest (WpObjectManager * self, GType gtype, ...)
   g_return_if_fail (WP_IS_OBJECT_MANAGER (self));
 
   va_start (args, gtype);
-  interest = wp_object_interest_new_valist (gtype, &args);
+  interest = wp_object_interest_new_valist (NULL, gtype, &args);
   wp_object_manager_add_interest_full (self, interest);
   va_end (args);
 }
@@ -499,7 +499,7 @@ wp_object_manager_new_iterator (WpObjectManager * self)
 /*!
  * \brief Equivalent to:
  * \code
- * WpObjectInterest *i = wp_object_interest_new (gtype, ...);
+ * WpObjectInterest *i = wp_object_interest_new (NULL, gtype, ...);
  * return wp_object_manager_new_filtered_iterator_full (self, i);
  * \endcode
  *
@@ -523,7 +523,7 @@ wp_object_manager_new_filtered_iterator (WpObjectManager * self, GType gtype,
   g_return_val_if_fail (WP_IS_OBJECT_MANAGER (self), NULL);
 
   va_start (args, gtype);
-  interest = wp_object_interest_new_valist (gtype, &args);
+  interest = wp_object_interest_new_valist (NULL, gtype, &args);
   va_end (args);
 
   return wp_object_manager_new_filtered_iterator_full (self, interest);
@@ -568,7 +568,7 @@ wp_object_manager_new_filtered_iterator_full (WpObjectManager * self,
 /*!
  * \brief Equivalent to:
  * \code
- * WpObjectInterest *i = wp_object_interest_new (gtype, ...);
+ * WpObjectInterest *i = wp_object_interest_new (NULL, gtype, ...);
  * return wp_object_manager_lookup_full (self, i);
  * \endcode
  *
@@ -591,7 +591,7 @@ wp_object_manager_lookup (WpObjectManager * self, GType gtype, ...)
   g_return_val_if_fail (WP_IS_OBJECT_MANAGER (self), NULL);
 
   va_start (args, gtype);
-  interest = wp_object_interest_new_valist (gtype, &args);
+  interest = wp_object_interest_new_valist (NULL, gtype, &args);
   va_end (args);
 
   return wp_object_manager_lookup_full (self, interest);

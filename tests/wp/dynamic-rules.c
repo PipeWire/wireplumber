@@ -154,7 +154,7 @@ test_dynamic_rules_condition_rule (TestFixture *f, gconstpointer user_data)
   }
 
   /* Create the object interest for subject match */
-  matches = wp_object_interest_new_type (WP_TYPE_GLOBAL_PROXY);
+  matches = wp_object_interest_new_type (NULL, WP_TYPE_GLOBAL_PROXY);
   wp_object_interest_add_constraint (matches, WP_CONSTRAINT_TYPE_PW_PROPERTY,
       "node.name", WP_CONSTRAINT_VERB_EQUALS,
       g_variant_new_string ("test-dynamic-rules-subject"));

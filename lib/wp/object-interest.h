@@ -15,6 +15,8 @@
 
 G_BEGIN_DECLS
 
+typedef struct _WpCore WpCore;
+
 /*!
  * \brief Constraint types for wp_object_interest_add_constraint()
  * \ingroup wpobjectinterest
@@ -116,13 +118,15 @@ GType wp_object_interest_get_type (void);
 typedef struct _WpObjectInterest WpObjectInterest;
 
 WP_API
-WpObjectInterest * wp_object_interest_new (GType gtype, ...) G_GNUC_NULL_TERMINATED;
+WpObjectInterest * wp_object_interest_new (WpCore * core, GType gtype, ...)
+    G_GNUC_NULL_TERMINATED;
 
 WP_API
-WpObjectInterest * wp_object_interest_new_valist (GType gtype, va_list * args);
+WpObjectInterest * wp_object_interest_new_valist (WpCore * core, GType gtype,
+    va_list * args);
 
 WP_API
-WpObjectInterest * wp_object_interest_new_type (GType gtype);
+WpObjectInterest * wp_object_interest_new_type (WpCore * core, GType gtype);
 
 WP_API
 void wp_object_interest_add_constraint (WpObjectInterest * self,

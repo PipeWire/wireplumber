@@ -300,10 +300,10 @@ test_object_interest_unconstrained (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new_type (TEST_TYPE_A);
+  i = wp_object_interest_new_type (NULL, TEST_TYPE_A);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new_type (WP_TYPE_PROXY);
+  i = wp_object_interest_new_type (NULL, WP_TYPE_PROXY);
   TEST_EXPECT_NO_MATCH (i);
 }
 
@@ -312,91 +312,91 @@ test_object_interest_constraint_equals (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "=s", "toast", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "=s", "fail", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "=i", -30, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "=i", 100, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "=u", 50, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "=u", 100, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64",
       "=x", G_GINT64_CONSTANT (-0x1d636b02300a7aa7), NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64",
       "=x", G_GINT64_CONSTANT (100), NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64",
       "=t", G_GUINT64_CONSTANT (0x1d636b02300a7aa7), NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64",
       "=t", G_GUINT64_CONSTANT (100), NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double",
       "=d", 3.1415926545897932384626433, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "=d", 3.14, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "=d", 3.14, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "=d", 1.0, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-boolean", "=b", TRUE, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-boolean", "=b", FALSE, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "=d", 3.1415926545897932384626433,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "=u", 50,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "=s", "toast",
       NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double",
       "=d", 3.1415926545897932384626433,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "=u", 50,
@@ -410,84 +410,84 @@ test_object_interest_constraint_not_equals (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "!s", "toast", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "!s", "fail", NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "!i", -30, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "!i", 100, NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "!u", 50, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "!u", 100, NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64",
       "!x", G_GINT64_CONSTANT (-0x1d636b02300a7aa7), NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64",
       "!x", G_GINT64_CONSTANT (100), NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64",
       "!t", G_GUINT64_CONSTANT (0x1d636b02300a7aa7), NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64",
       "!t", G_GUINT64_CONSTANT (100), NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double",
       "!d", 3.1415926545897932384626433, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "!d", 3.14, NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "!d", 3.14, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "!d", 1.0, NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-boolean", "!b", TRUE, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-boolean", "!b", FALSE, NULL);
   TEST_EXPECT_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "!d", 2.0,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "!u", 51,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "!s", "FAIL",
@@ -501,77 +501,77 @@ test_object_interest_constraint_list (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string",
       "c(sss)", "success", "toast", "test", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string",
       "c(ss)", "not-a-toast", "fail", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "c(iii)", -30, 20, -10, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "c(i)", 100, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "c(uu)", 100, 50, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "c(u)", 100, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64", "c(xx)",
       G_GINT64_CONSTANT (100), G_GINT64_CONSTANT (-0x1d636b02300a7aa7), NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64",
       "c(x)", G_GINT64_CONSTANT (100), NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64",
       "c(t)", G_GUINT64_CONSTANT (0x1d636b02300a7aa7), NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64",
       "c(t)", G_GUINT64_CONSTANT (100), NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double",
       "c(dd)", 2.0, 3.1415926545897932384626433, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "c(d)", 3.14, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "c(dd)", 2.0, 3.14, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "c(dd)", 1.0, 2.0, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double",
       "c(d)", 3.1415926545897932384626433,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "c(u)", 50,
@@ -579,7 +579,7 @@ test_object_interest_constraint_list (TestFixture * f, gconstpointer data)
       NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double",
       "c(d)", 3.1415926545897932384626433,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "c(u)", 50,
@@ -593,32 +593,32 @@ test_object_interest_constraint_range (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "~(ii)", -40, 20, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "~(ii)", 10, 100, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "~(uu)", 40, 100, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "~(uu)", 100, 150, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64", "~(xx)",
       G_GINT64_CONSTANT (-0x1d636b02300a7aaa),
       G_GINT64_CONSTANT (-0x1d636b02300a7aa0),
       NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int64", "~(xx)",
       G_GINT64_CONSTANT (0),
       G_GINT64_CONSTANT (100),
@@ -626,14 +626,14 @@ test_object_interest_constraint_range (TestFixture * f, gconstpointer data)
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64", "~(tt)",
       G_GUINT64_CONSTANT (0x1d636b02300a7aa0),
       G_GUINT64_CONSTANT (0x1d636b02300a7aaa),
       NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint64", "~(tt)",
       G_GUINT64_CONSTANT (0),
       G_GUINT64_CONSTANT (100),
@@ -641,31 +641,31 @@ test_object_interest_constraint_range (TestFixture * f, gconstpointer data)
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "~(dd)", 2.0, 4.0, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "~(dd)", -1.0, 3.14, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "~(dd)", 2.0, 4.0, NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-float", "~(dd)", -1.0, 3.13, NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "~(dd)", 0.0, 10.0,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "~(uu)", 0, 100,
       NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-double", "~(dd)", 10.0, 20.0,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-uint", "~(uu)", 0, 100,
       NULL);
@@ -677,23 +677,23 @@ test_object_interest_constraint_matches (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "#s", "to*", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "#s", "t*st", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "#s", "*a?t", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "#s", "egg*", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "#s", "t?est", NULL);
   TEST_EXPECT_NO_MATCH (i);
 }
@@ -704,33 +704,33 @@ test_object_interest_constraint_regex (TestFixture * f,
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "^to+a.t$", NULL);
   TEST_EXPECT_MATCH (i);
 
   /* unanchored, like JSON rules */
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "as", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "(egg|bread)", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "/s", "^oast", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "^s", "^oast", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "^s", "as", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
   /* passes when the property is absent, like NOT_EQUALS */
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "toast", "^s", "as", NULL);
   TEST_EXPECT_MATCH (i);
 }
@@ -741,20 +741,20 @@ test_object_interest_constraint_present_absent (TestFixture * f,
 {
   g_autoptr (WpObjectInterest) i = NULL;
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-int", "+", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "toast", "+", NULL);
   TEST_EXPECT_NO_MATCH (i);
 
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "toast", "-", NULL);
   TEST_EXPECT_MATCH (i);
 
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "test-string", "-", NULL);
   TEST_EXPECT_NO_MATCH (i);
 }
@@ -768,30 +768,30 @@ test_object_interest_wp_props_fallback (TestFixture * f, gconstpointer data)
   WpObjectInterest *i;
 
   /* PipeWire properties first, then global properties */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "a", "=s", "pw", NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "a", "=s", "global", NULL);
   TEST_EXPECT_NO_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "c", "=s", "global", NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
   /* absent from all of them */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "d", "-",
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "d", "!s", "x", NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "d", "+", NULL);
   TEST_EXPECT_NO_MATCH_WP_PROPS (i, props, global_props);
 
   /* never GObject properties */
-  i = wp_object_interest_new (TEST_TYPE_A,
+  i = wp_object_interest_new (NULL, TEST_TYPE_A,
       WP_CONSTRAINT_TYPE_WP_PROPERTY, "test-string", "=s", "toast", NULL);
   TEST_EXPECT_NO_MATCH (i);
 }
@@ -817,42 +817,42 @@ test_object_interest_pw_props (TestFixture * f, gconstpointer data)
       "format.dsp", "32 bit float mono audio",
       NULL);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "~(ii)", 0, 100, NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "=i", 11, NULL);
   TEST_EXPECT_NO_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "format.dsp", "#s", "*audio*", NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "port.physical", "=b", TRUE, NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "audio.channel", "c(sss)",
       "MONO", "FL", "FR", NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "audio.volume", "=d", 0.8, NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "audio.volume", "~(dd)", 0.0, 0.5,
       NULL);
   TEST_EXPECT_NO_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "object.id", "=i", 10,
       NULL);
   TEST_EXPECT_MATCH_WP_PROPS (i, props, global_props);
 
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "object.id", "+",
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "format.dsp", "+",
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "port.name", "-",
@@ -869,13 +869,13 @@ test_object_interest_validate (TestFixture * f, gconstpointer data)
   g_autoptr (WpObjectInterest) i = NULL;
 
   /* invalid type */
-  i = wp_object_interest_new (WP_TYPE_NODE, 32, "object.id", "+", NULL);
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE, 32, "object.id", "+", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* GObject property on properties */
   {
     g_autoptr (GError) error = NULL;
-    i = wp_object_interest_new (WP_TYPE_PROPERTIES,
+    i = wp_object_interest_new (NULL, WP_TYPE_PROPERTIES,
         WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "=u", 1, NULL);
     g_assert_false (wp_object_interest_validate (i, &error));
     g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT);
@@ -885,86 +885,86 @@ test_object_interest_validate (TestFixture * f, gconstpointer data)
   }
 
   /* bad verb; the varargs constructor would assert here */
-  i = wp_object_interest_new_type (WP_TYPE_NODE);
+  i = wp_object_interest_new_type (NULL, WP_TYPE_NODE);
   wp_object_interest_add_constraint (i, WP_CONSTRAINT_TYPE_PW_PROPERTY,
       "object.id", 0, g_variant_new_string ("10"));
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* no subject; the varargs version would assert here */
-  i = wp_object_interest_new_type (WP_TYPE_NODE);
+  i = wp_object_interest_new_type (NULL, WP_TYPE_NODE);
   wp_object_interest_add_constraint (i, WP_CONSTRAINT_TYPE_PW_PROPERTY,
       NULL, WP_CONSTRAINT_VERB_EQUALS, g_variant_new_int32 (10));
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* no value for verb that requires it */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "=", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "~", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "c", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "#", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "/", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* value given for verb that doesn't require it */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "+s", "10", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "-s", "10", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* tuple required */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "ci", 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "~i", 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* invalid value type */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "=y", (guchar) 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "=n", (gint16) 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "=q", (guint16) 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "c(bb)", TRUE, FALSE, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "/i", 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* invalid regular expression */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "node.name", "/s", "(alsa", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "node.name", "^s", "(alsa", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "~(ss)", "0", "20", NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "#i", 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 
   /* tuple with different types */
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "c(si)", "9", 10, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
-  i = wp_object_interest_new (WP_TYPE_NODE,
+  i = wp_object_interest_new (NULL, WP_TYPE_NODE,
       WP_CONSTRAINT_TYPE_PW_PROPERTY, "object.id", "~(iu)", -10, 20, NULL);
   TEST_EXPECT_VALIDATION_ERROR (i);
 }

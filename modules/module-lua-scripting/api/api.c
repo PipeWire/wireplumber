@@ -1083,7 +1083,7 @@ object_interest_new_index (lua_State *L, int idx, GType def_type)
     luaL_error (L, "Interest: expected 'type' as string");
   lua_pop (L, 1);
 
-  interest = wp_object_interest_new_type (type);
+  interest = wp_object_interest_new_type (NULL, type);
   wplua_pushboxed (L, WP_TYPE_OBJECT_INTEREST, interest);
 
   /* add constraints */

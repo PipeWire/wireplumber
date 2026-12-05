@@ -7,6 +7,7 @@
  */
 
 #include "object-interest.h"
+#include "core.h"
 #include "global-proxy.h"
 #include "stream.h"
 #include "proxy-interfaces.h"
@@ -45,6 +46,7 @@ struct constraint
 struct _WpObjectInterest
 {
   grefcount ref;
+  GWeakRef core;
   gboolean valid;
   GType gtype;
   struct pw_array constraints;
@@ -90,7 +92,7 @@ G_DEFINE_BOXED_TYPE (WpObjectInterest, wp_object_interest,
  * called "format.dsp" that contains the string "audio" somewhere in the value
  * and with a pipewire property "port.name" being present (with any value):
  * \code
- * interest = wp_object_interest_new (WP_TYPE_PROXY,
+ * interest = wp_object_interest_new (NULL, WP_TYPE_PROXY,
  *     WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "~(uu)", 0, 100,
  *     WP_CONSTRAINT_TYPE_PW_PROPERTY, "format.dsp", "#s", "*audio*",
  *     WP_CONSTRAINT_TYPE_PW_PROPERTY, "port.name", "+",
@@ -98,17 +100,18 @@ G_DEFINE_BOXED_TYPE (WpObjectInterest, wp_object_interest,
  * \endcode
  *
  * \ingroup wpobjectinterest
+ * \param core (nullable): the core that the interest is used with, or NULL
  * \param gtype the type of the object to declare interest in
  * \param ... a set of constraints, terminated with NULL
  * \returns (transfer full): the new object interest
  */
 WpObjectInterest *
-wp_object_interest_new (GType gtype, ...)
+wp_object_interest_new (WpCore * core, GType gtype, ...)
 {
   WpObjectInterest *self;
   va_list args;
   va_start (args, gtype);
-  self = wp_object_interest_new_valist (gtype, &args);
+  self = wp_object_interest_new_valist (core, gtype, &args);
   va_end (args);
   return self;
 }
@@ -117,14 +120,15 @@ wp_object_interest_new (GType gtype, ...)
  * \brief va_list version of wp_object_interest_new()
  *
  * \ingroup wpobjectinterest
+ * \param core (nullable): the core that the interest is used with, or NULL
  * \param gtype the type of the object to declare interest in
  * \param args pointer to va_list containing the constraints
  * \returns (transfer full): the new object interest
  */
 WpObjectInterest *
-wp_object_interest_new_valist (GType gtype, va_list *args)
+wp_object_interest_new_valist (WpCore * core, GType gtype, va_list *args)
 {
-  WpObjectInterest *self = wp_object_interest_new_type (gtype);
+  WpObjectInterest *self = wp_object_interest_new_type (core, gtype);
   WpConstraintType type;
 
   g_return_val_if_fail (self != NULL, NULL);
@@ -160,17 +164,23 @@ wp_object_interest_new_valist (GType gtype, va_list *args)
  * afterwards.
  *
  * \ingroup wpobjectinterest
+ * \param core (nullable): the core that the interest is used with, or NULL
  * \param gtype the type of the object to declare interest in
  * \returns (transfer full): the new object interest
  */
 WpObjectInterest *
-wp_object_interest_new_type (GType gtype)
+wp_object_interest_new_type (WpCore * core, GType gtype)
 {
-  WpObjectInterest *self = g_slice_new0 (WpObjectInterest);
+  WpObjectInterest *self;
+
+  g_return_val_if_fail (!core || WP_IS_CORE (core), NULL);
+
+  self = g_slice_new0 (WpObjectInterest);
   g_return_val_if_fail (self != NULL, NULL);
   g_ref_count_init (&self->ref);
   self->gtype = gtype;
   pw_array_init (&self->constraints, sizeof (struct constraint));
+  g_weak_ref_init (&self->core, core);
   return self;
 }
 
@@ -285,6 +295,7 @@ wp_object_interest_free (WpObjectInterest * self)
     }
   }
   pw_array_clear (&self->constraints);
+  g_weak_ref_clear (&self->core);
   g_slice_free (WpObjectInterest, self);
 }
 
