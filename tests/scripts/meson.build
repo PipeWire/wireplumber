@@ -446,6 +446,20 @@ test(
 )
 
 test(
+  'scripts/linking/follow-default-unplugged-configured',
+  script_tester,
+  args: ['script-tests', 'linking/follow-default-unplugged-configured.lua'],
+  env: common_env,
+)
+
+test(
+  'scripts/linking/follow-default-stand-in',
+  script_tester,
+  args: ['script-tests', 'linking/follow-default-stand-in.lua'],
+  env: common_env,
+)
+
+test(
   'scripts/linking/unpositioned-target',
   script_tester,
   args: ['script-tests', 'linking/unpositioned-target.lua'],
