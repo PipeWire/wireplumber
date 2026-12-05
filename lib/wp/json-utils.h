@@ -39,7 +39,7 @@ WpSpaJson * wp_json_utils_merge_containers (WpSpaJson * a, WpSpaJson * b);
 
 WP_API
 WpObjectInterest * wp_json_utils_match_to_interest (WpSpaJson * json,
-    GError ** error);
+    WpCore * core, GError ** error);
 
 G_END_DECLS
 

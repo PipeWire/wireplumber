@@ -196,7 +196,7 @@ wp_dynamic_rules_activate_get_next_step (WpObject *object,
 
 /* the objects of a JSON matches array are OR'ed, so each one is an interest */
 static GPtrArray *
-parse_matches (WpSpaJson *matches_json, GError **error)
+parse_matches (WpCore *core, WpSpaJson *matches_json, GError **error)
 {
   g_autoptr (GPtrArray) interests = NULL;
   g_autoptr (WpIterator) it = NULL;
@@ -213,7 +213,8 @@ parse_matches (WpSpaJson *matches_json, GError **error)
   it = wp_spa_json_new_iterator (matches_json);
   for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
     WpObjectInterest *interest =
-        wp_json_utils_match_to_interest (g_value_get_boxed (&item), error);
+        wp_json_utils_match_to_interest (g_value_get_boxed (&item), core,
+            error);
     if (!interest)
       return NULL;
     g_ptr_array_add (interests, interest);
@@ -223,7 +224,7 @@ parse_matches (WpSpaJson *matches_json, GError **error)
 }
 
 static DynamicCondition *
-parse_condition (WpSpaJson *cond_json, GError **error)
+parse_condition (WpCore *core, WpSpaJson *cond_json, GError **error)
 {
   g_autoptr (WpSpaJson) matches_json = NULL;
   GPtrArray *interests;
@@ -237,7 +238,7 @@ parse_condition (WpSpaJson *cond_json, GError **error)
     return NULL;
   }
 
-  interests = parse_matches (matches_json, error);
+  interests = parse_matches (core, matches_json, error);
   if (!interests)
     return NULL;
 
@@ -263,6 +264,7 @@ parse_single_rule (WpDynamicRules *self, WpSpaJson *rule_json)
   g_autoptr (WpSpaJson) actions_json = NULL;
   g_autoptr (WpSpaJson) conditions_json = NULL;
   g_autoptr (GError) error = NULL;
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
   GPtrArray *interests;
   DynamicRule *rule = NULL;
 
@@ -282,7 +284,7 @@ parse_single_rule (WpDynamicRules *self, WpSpaJson *rule_json)
       NULL);
 
   /* Create the rule */
-  interests = parse_matches (matches_json, &error);
+  interests = parse_matches (core, matches_json, &error);
   if (!interests) {
     wp_warning_object (self, "skipping malformed rule: %s", error->message);
     return NULL;
@@ -297,7 +299,7 @@ parse_single_rule (WpDynamicRules *self, WpSpaJson *rule_json)
     cit = wp_spa_json_new_iterator (conditions_json);
     for (; wp_iterator_next (cit, &citem); g_value_unset (&citem)) {
       WpSpaJson *cond_json = g_value_get_boxed (&citem);
-      DynamicCondition *cond = parse_condition (cond_json, &error);
+      DynamicCondition *cond = parse_condition (core, cond_json, &error);
       if (!cond) {
         wp_warning_object (self, "skipping malformed rule: %s",
             error->message);

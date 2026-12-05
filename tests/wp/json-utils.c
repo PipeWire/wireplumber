@@ -438,7 +438,7 @@ static WpObjectInterest *
 interest_from_json (const gchar * str, GError ** error)
 {
   g_autoptr (WpSpaJson) json = wp_spa_json_new_from_string (str);
-  return wp_json_utils_match_to_interest (json, error);
+  return wp_json_utils_match_to_interest (json, NULL, error);
 }
 
 static gboolean
@@ -570,6 +570,59 @@ test_match_to_interest (void)
   g_clear_error (&error);
 }
 
+static WpObjectInterest *
+interest_from_json_core (WpCore * core, const gchar * str, GError ** error)
+{
+  g_autoptr (WpSpaJson) json = wp_spa_json_new_from_string (str);
+  return wp_json_utils_match_to_interest (json, core, error);
+}
+
+static void
+test_match_to_interest_associated (void)
+{
+  g_autoptr (WpCore) core = wp_core_new (NULL, NULL, NULL);
+  g_autoptr (WpObjectInterest) i = NULL;
+  g_autoptr (GError) error = NULL;
+
+  /* nested associations; their keys are global properties by default */
+  i = interest_from_json_core (core, "{"
+      "  @type = port"
+      "  @associated.node.id = {"
+      "    @type = node"
+      "    @associated.client.id = { @type = client, pipewire.access = flatpak }"
+      "  }"
+      "  @referenced.link.input.port = { @type = link }"
+      "}", &error);
+  g_assert_no_error (error);
+  g_assert_nonnull (i);
+  g_clear_pointer (&i, wp_object_interest_unref);
+
+  /* the other globals are only checked on their global properties */
+  i = interest_from_json_core (core,
+      "{ @associated.client.id = { @pw.application.name = paplay } }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT);
+  g_assert_null (i);
+  g_clear_error (&error);
+
+  i = interest_from_json_core (core,
+      "{ @associated.client.id = { @type = properties, a = b } }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT);
+  g_assert_null (i);
+  g_clear_error (&error);
+
+  i = interest_from_json_core (core, "{ @associated.client.id = 3 }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT);
+  g_assert_null (i);
+  g_clear_error (&error);
+
+  /* associations need a core */
+  i = interest_from_json_core (NULL,
+      "{ @associated.client.id = { pipewire.access = flatpak } }", &error);
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT);
+  g_assert_null (i);
+  g_clear_error (&error);
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -581,6 +634,8 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/wp/json-utils/match_rules", test_match_rules);
   g_test_add_func ("/wp/json-utils/match_to_interest",
       test_match_to_interest);
+  g_test_add_func ("/wp/json-utils/match_to_interest_associated",
+      test_match_to_interest_associated);
 
   return g_test_run ();
 }

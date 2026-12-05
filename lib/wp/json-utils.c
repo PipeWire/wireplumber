@@ -9,6 +9,8 @@
 #include "json-utils.h"
 #include "object-interest.h"
 #include "object.h"
+#include "global-proxy.h"
+#include "core.h"
 #include "error.h"
 #include "log.h"
 
@@ -407,6 +409,97 @@ json_match_add_constraint (WpObjectInterest * interest, const gchar * key,
   return TRUE;
 }
 
+static WpObjectInterest *
+json_match_to_interest (WpSpaJson * json, WpCore * core, gboolean nested,
+    GError ** error);
+
+static gboolean
+json_match_add_association (WpObjectInterest * interest, WpCore * core,
+    const gchar * key, WpSpaJson * value, GError ** error)
+{
+  gboolean referenced = g_str_has_prefix (key, "@referenced.");
+  const gchar *subject = strchr (key, '.') + 1;
+  WpObjectInterest *other;
+
+  other = json_match_to_interest (value, core, TRUE, error);
+  if (!other)
+    return FALSE;
+
+  if (!(referenced ? wp_object_interest_add_referenced :
+          wp_object_interest_add_associated) (interest, subject, other)) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "key '%s' is not allowed here", key);
+    return FALSE;
+  }
+  return TRUE;
+}
+
+static WpObjectInterest *
+json_match_to_interest (WpSpaJson * json, WpCore * core, gboolean nested,
+    GError ** error)
+{
+  g_autoptr (WpObjectInterest) interest = NULL;
+  g_autoptr (WpIterator) it = NULL;
+  g_autoptr (WpSpaJson) type_json = NULL;
+  g_auto (GValue) item = G_VALUE_INIT;
+  /* associations can only be made with globals */
+  GType gtype = nested ? WP_TYPE_GLOBAL_PROXY : WP_TYPE_OBJECT;
+  gboolean empty = TRUE;
+
+  if (!wp_spa_json_is_object (json)) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "JSON match must be an object");
+    return NULL;
+  }
+
+  if (wp_spa_json_object_get (json, "@type", "J", &type_json, NULL)) {
+    g_autofree gchar *type_str = wp_spa_json_parse_string (type_json);
+    gtype = json_match_parse_gtype (type_str);
+    if (gtype == G_TYPE_INVALID) {
+      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+          "unknown @type '%s'", type_str);
+      return NULL;
+    }
+  }
+
+  interest = wp_object_interest_new_type (core, gtype);
+  it = wp_spa_json_new_iterator (json);
+
+  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+    g_auto (GValue) value_item = G_VALUE_INIT;
+    g_autofree gchar *key =
+        wp_spa_json_parse_string (g_value_get_boxed (&item));
+    WpSpaJson *value;
+
+    if (!wp_iterator_next (it, &value_item)) {
+      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+          "key '%s' has no value", key);
+      return NULL;
+    }
+    value = g_value_get_boxed (&value_item);
+    empty = FALSE;
+
+    if (g_str_equal (key, "@type"))
+      continue;
+
+    if (g_str_has_prefix (key, "@associated.") ||
+        g_str_has_prefix (key, "@referenced.")) {
+      if (!json_match_add_association (interest, core, key, value, error))
+        return NULL;
+    } else if (!json_match_add_constraint (interest, key, value, error)) {
+      return NULL;
+    }
+  }
+
+  if (empty) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "JSON match object is empty");
+    return NULL;
+  }
+
+  return g_steal_pointer (&interest);
+}
+
 /*!
  * \brief Creates an object interest from a match object of a JSON rule.
  *
@@ -428,79 +521,50 @@ json_match_add_constraint (WpObjectInterest * interest, const gchar * key,
  *  - `@pw.` prefix: WP_CONSTRAINT_TYPE_PW_PROPERTY constraint
  *  - `@%wp.` prefix: WP_CONSTRAINT_TYPE_WP_PROPERTY constraint, like keys
  *    without a prefix
+ *  - `@associated.` prefix: the value is a match object that the global
+ *    referred to by the rest of the key must match; see
+ *    wp_object_interest_add_associated()
+ *  - `@referenced.` prefix: the value is a match object that a global
+ *    referring to the object with the rest of the key must match; see
+ *    wp_object_interest_add_referenced()
  *  - any other key starting with `@` is an error
+ *
+ * The match objects of `@associated.` and `@referenced.` keys can have their
+ * own associations. Since those globals are only checked on their global
+ * properties, `@type` defaults to WpGlobalProxy and keys with a prefix other
+ * than `@pw-global.` and `@%wp.` are not allowed.
  *
  * \code
  * {
- *   @type = node
- *   media.class = "Audio/Source"
- *   @gobject.bound-id = !3
+ *   @type = port
+ *   port.direction = in
+ *   @associated.node.id = {
+ *     @type = node
+ *     @associated.client.id = { @type = client, pipewire.access = flatpak }
+ *   }
  * }
  * \endcode
  *
  * \ingroup wpjsonutils
  * \param json a JSON object, as in the "matches" array of a rule
+ * \param core (nullable): the core, used to look up the globals of
+ *   `@associated.` and `@referenced.` keys, which are not allowed without it
  * \param error (out) (optional): the error, in case the conversion failed
  * \returns (transfer full) (nullable): the validated object interest, or NULL
  *   on error
  * \since 0.6.0
  */
 WpObjectInterest *
-wp_json_utils_match_to_interest (WpSpaJson * json, GError ** error)
+wp_json_utils_match_to_interest (WpSpaJson * json, WpCore * core,
+    GError ** error)
 {
   g_autoptr (WpObjectInterest) interest = NULL;
-  g_autoptr (WpIterator) it = NULL;
-  g_autoptr (WpSpaJson) type_json = NULL;
-  g_auto (GValue) item = G_VALUE_INIT;
-  GType gtype = WP_TYPE_OBJECT;
-  gboolean empty = TRUE;
 
   g_return_val_if_fail (json, NULL);
+  g_return_val_if_fail (!core || WP_IS_CORE (core), NULL);
 
-  if (!wp_spa_json_is_object (json)) {
-    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
-        "JSON match must be an object");
-    return NULL;
-  }
-
-  if (wp_spa_json_object_get (json, "@type", "J", &type_json, NULL)) {
-    g_autofree gchar *type_str = wp_spa_json_parse_string (type_json);
-    gtype = json_match_parse_gtype (type_str);
-    if (gtype == G_TYPE_INVALID) {
-      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
-          "unknown @type '%s'", type_str);
-      return NULL;
-    }
-  }
-
-  interest = wp_object_interest_new_type (NULL, gtype);
-  it = wp_spa_json_new_iterator (json);
-
-  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
-    g_auto (GValue) value_item = G_VALUE_INIT;
-    g_autofree gchar *key =
-        wp_spa_json_parse_string (g_value_get_boxed (&item));
-
-    if (!wp_iterator_next (it, &value_item)) {
-      g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
-          "key '%s' has no value", key);
-      return NULL;
-    }
-    empty = FALSE;
-    if (g_str_equal (key, "@type"))
-      continue;
-    if (!json_match_add_constraint (interest, key,
-            g_value_get_boxed (&value_item), error))
-      return NULL;
-  }
-
-  if (empty) {
-    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
-        "JSON match object is empty");
-    return NULL;
-  }
-
-  if (!wp_object_interest_validate (interest, error))
+  interest = json_match_to_interest (json, core, FALSE, error);
+  if (!interest || !wp_object_interest_validate (interest, error))
     return NULL;
 
   return g_steal_pointer (&interest);

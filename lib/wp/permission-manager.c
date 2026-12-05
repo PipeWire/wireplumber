@@ -812,6 +812,7 @@ wp_permission_manager_add_rules_match (WpPermissionManager *self,
     WpSpaJson *rules)
 {
   g_autoptr (WpSpaJson) r = rules;
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
   g_autoptr (GPtrArray) matches = NULL;
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) item = G_VALUE_INIT;
@@ -867,8 +868,8 @@ wp_permission_manager_add_rules_match (WpPermissionManager *self,
     /* the match objects are OR'ed, so each one is a separate interest */
     match_it = wp_spa_json_new_iterator (match_json);
     for (; wp_iterator_next (match_it, &match); g_value_unset (&match)) {
-      g_autoptr (WpObjectInterest) interest =
-          wp_json_utils_match_to_interest (g_value_get_boxed (&match), &e);
+      g_autoptr (WpObjectInterest) interest = wp_json_utils_match_to_interest (
+          g_value_get_boxed (&match), core, &e);
       if (!interest) {
         wp_warning_object (self, "Malformed JSON match rules: invalid "
             "matches: %s", e->message);
