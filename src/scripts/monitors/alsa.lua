@@ -59,6 +59,8 @@ function hdmiProductName (profile, properties, dev_props)
   end
 end
 
+ENCODER_NAMES = { ac3 = "AC-3", dts = "DTS" }
+
 function hdmiUCMChannelSuffix (profile, properties)
   -- This makes sure channels are only added when using UCM as ACP already has them
   if not profile:find("HDMI%d?: ") then
@@ -70,10 +72,13 @@ function hdmiUCMChannelSuffix (profile, properties)
     return ""
   end
 
+  local encoder = ENCODER_NAMES[properties["iec958.encoder"]]
+  local prefix = encoder and encoder .. " " or ""
+
   if channels == 1 then
     return " (Mono)"
   elseif channels == 2 then
-    return " (Stereo)"
+    return " (" .. prefix .. "Stereo)"
   end
 
   -- There can be more than one subwoofer, accounting for that
@@ -81,7 +86,8 @@ function hdmiUCMChannelSuffix (profile, properties)
   for _ in (properties["audio.position"] or ""):gmatch("LFE") do
     lfe_count = lfe_count + 1
   end
-  return " (" .. (channels - lfe_count) .. "." .. lfe_count .. " Surround)"
+  return " (" .. prefix .. (channels - lfe_count) .. "." .. lfe_count ..
+      " Surround)"
 end
 
 function buildNodeDescription (dev_props, properties, dev, subdev,
