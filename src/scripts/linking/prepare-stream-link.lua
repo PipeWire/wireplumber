@@ -64,7 +64,7 @@ SimpleEventHook {
         log:debug (stream, "... already linked to proper target")
 
         -- The default may have changed since the stream was linked
-        if Settings.get_boolean ("linking.follow-default-target") and
+        if stream_utils.may_follow_default (stream_props) and
             event:get_data ("is-node-defined-target") == true then
           stream_utils.check_follow_default (stream, target,
               source:call ("get-object-manager", "stream"),

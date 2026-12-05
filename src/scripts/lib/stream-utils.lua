@@ -33,6 +33,17 @@ function module.get_boolean_property (stream_props, name)
   return value
 end
 
+-- Whether a stream may follow the default target
+-- Only applicable when the stream has its own target
+function module.may_follow_default (stream_props)
+  local value = module.get_boolean_property (stream_props,
+      "follow-default-target")
+  if value == nil then
+    value = Settings.get_boolean ("linking.follow-default-target")
+  end
+  return value
+end
+
 function module.get_target_direction (stream)
   local stream_dir = stream:get_direction ()
   local stream_props = stream:get_properties ()

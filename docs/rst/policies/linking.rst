@@ -140,12 +140,13 @@ properties on the nodes.
   an error to the client. The logic is implemented in the ``linking/prepare-link.lua``
   Lua script.
 
-- **stream.autoconnect**, **stream.dont-reconnect** and **stream.exclusive**
-  (stream properties):
+- **stream.autoconnect**, **stream.dont-reconnect**, **stream.exclusive** and
+  **stream.follow-default-target** (stream properties):
 
-  The ``node.autoconnect``, ``node.dont-reconnect`` and ``node.exclusive``
-  properties apply to all the streams of a node. The ``stream.autoconnect``,
-  ``stream.dont-reconnect`` and ``stream.exclusive`` keys of the
+  The ``node.autoconnect``, ``node.dont-reconnect``, ``node.exclusive`` and
+  ``node.follow-default-target`` properties apply to all the streams of a node.
+  The ``stream.autoconnect``, ``stream.dont-reconnect``, ``stream.exclusive``
+  and ``stream.follow-default-target`` keys of the
   ``stream.props.<port-group>`` node property only apply to that stream, and
   have priority over the node ones. Unlike ``node.dont-reconnect``,
   ``stream.dont-reconnect`` does not destroy the node when the stream loses
@@ -168,6 +169,15 @@ properties on the nodes.
   default it is set to ``false``, so if the property is not present, WirePlumber will
   always move, and therefore link the stream node to a new target if it is defined and
   updated in the ``target.object`` metadata key.
+
+- **node.follow-default-target**:
+
+  Boolean indicating whether a stream should follow the default target when
+  the default target is changed. Only applicable to streams with a specific
+  target, when that target is the current default one. It overrides the global
+  ``linking.follow-default-target`` setting, so when not set, it is in practice
+  set to whatever ``linking.follow-default-target`` is set to. Unlike
+  ``node.dont-move``, users can still move the stream.
 
 - **node.dont-fallback**:
 

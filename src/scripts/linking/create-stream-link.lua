@@ -108,7 +108,7 @@ AsyncEventHook {
 
         local source = event:get_source ()
         -- prepare-stream-link only checks streams already linked before
-        if Settings.get_boolean ("linking.follow-default-target") and
+        if stream_utils.may_follow_default (stream_props) and
             event:get_data ("is-node-defined-target") == true then
           stream_utils.check_follow_default (stream, target,
               source:call ("get-object-manager", "stream"),
