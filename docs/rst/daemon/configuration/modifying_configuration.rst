@@ -262,104 +262,11 @@ and does not require the ``override.`` prefix.
    ``override.`` prefix is a WirePlumber extension and does not work in
    PipeWire.
 
-.. _config_modifying_configuration_rules:
-
 Working with rules
 ------------------
 
-Some of the static option sections in the configuration file are used to define
-rules that are evaluated by WirePlumber at runtime. These rules are typically
-used to match objects and perform actions on them. For example, the
-``monitor.alsa.rules`` section is used to define rules that are evaluated by
-the ALSA monitor to match ALSA devices and update their properties.
-
-The syntax of these rules is the same as the syntax of
-`PipeWire's rules <https://gitlab.freedesktop.org/pipewire/pipewire/-/wikis/Config-PipeWire#rules>`_.
-
-A rule is always a JSON object with two keys: ``matches`` and ``actions``. The
-``matches`` key is used to define the conditions that need to be met for the
-rule to be evaluated as true, and the ``actions`` key is used to define the
-actions that are performed when the rule is evaluated as true.
-
-The ``matches`` key is always a JSON array of objects, where each object
-defines a condition that needs to be met. Each condition is a list of key-value
-pairs, where the key is the name of the property that is being matched, and the
-value is the value that the property needs to have. Within a condition, all
-the key-value pairs are combined with a logical AND, and all the conditions in
-the ``matches`` array are combined with a logical OR.
-
-The ``actions`` key is always a JSON object, where each key-value pair defines
-an action that is performed when the rule is evaluated as true. The action
-name is specific to the rule and is defined by the rule's documentation, but
-most frequently you will see the ``update-props`` action, which is used to
-update the properties of the matched object.
-
-For example:
-
-.. code-block::
-
-   some.theoretical.rules = [
-     {
-       matches = [
-         {
-           object.name = "my_object"
-           object.profile.name = "my_profile"
-         }
-         {
-           object.name = "other_object"
-         }
-       ]
-       actions = {
-         update-props = {
-           object.tag = "matched_by_my_rule"
-         }
-       }
-     }
-   ]
-
-This rule is equivalent to the following expression:
-
-.. code-block:: python
-
-   if (properties["object.name"] == "my_object" and properties["object.profile.name"] == "my_profile") or (properties["object.name"] == "other_object"):
-        properties["object.tag"] = "matched_by_my_rule"
-
-In the ``matches`` array, it is also possible to use regular expressions to match
-property values. For example, to match all nodes with a name that starts with
-``my_``, you can use the following condition:
-
-.. code-block::
-
-   matches = [
-     {
-       node.name = "~my_.*"
-     }
-   ]
-
-The ``~`` character signifies that the value is a regular expression. The exact
-syntax of the regular expressions is the POSIX extended regex syntax, as
-described in the `regex (7)` man page.
-
-In addition to regular expressions, you may also use the ``!`` character to
-negate a condition. For example, to match all nodes with a name that does not
-start with ``my_``, you can use the following condition:
-
-.. code-block::
-
-   matches = [
-     {
-       node.name = "!~my_.*"
-     }
-   ]
-
-The ``!`` character can be used with or without a regular expression. For
-example, to match all nodes with a name that is not equal to ``my_node``,
-you can use the following condition:
-
-.. code-block::
-
-   matches = [
-     {
-       node.name = "!my_node"
-     }
-   ]
+Some of the static option sections in the configuration file hold rules that
+WirePlumber evaluates at runtime, such as ``monitor.alsa.rules``. As with other
+arrays, the rules of a fragment are appended to the ones defined before it,
+and the rules are evaluated in that order. See :ref:`config_rules` for their
+syntax and for the list of the sections that hold rules.

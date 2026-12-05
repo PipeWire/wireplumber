@@ -22,6 +22,7 @@ the various options available.
    configuration/components_and_profiles.rst
    configuration/configuration_option_types.rst
    configuration/modifying_configuration.rst
+   configuration/rules.rst
    configuration/migration.rst
    configuration/features.rst
    configuration/settings.rst

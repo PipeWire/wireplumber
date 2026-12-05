@@ -165,7 +165,7 @@ This equivalent of this script in the new configuration format would look like:
      }
    ]
 
-See also :ref:`config_modifying_configuration_rules`.
+See also :ref:`config_rules_syntax`.
 
 Porting properties configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
