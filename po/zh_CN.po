@@ -13,8 +13,8 @@ msgstr ""
 "Project-Id-Version: pipewire.master-tx\n"
 "Report-Msgid-Bugs-To: https://gitlab.freedesktop.org/pipewire/wireplumber/-/"
 "issues\n"
-"POT-Creation-Date: 2026-11-02 22:30+0000\n"
-"PO-Revision-Date: 2026-11-06 08:05+0800\n"
+"POT-Creation-Date: 2026-12-04 18:36+0000\n"
+"PO-Revision-Date: 2026-12-06 09:23+0800\n"
 "Last-Translator: lumingzh <lumingzh@qq.com>\n"
 "Language-Team: Chinese (China) <i18n-zh@googlegroups.com>\n"
 "Language: zh_CN\n"
@@ -33,6 +33,7 @@ msgstr ""
 #. SPDX-License-Identifier: MIT
 #. unique device/node name tables
 #. SPA ids to node names: name = id_name_table[device_id][node_id]
+#. nodes still being created: node = pending_nodes_table["device_id:node_id"]
 #. node error recovery state: recovery = device_recovery_table[device_name]
 #. recovery attempts are reset if the device runs this long without errors
 #. This makes sure channels are only added when using UCM as ACP already has them
@@ -42,7 +43,7 @@ msgstr ""
 #. also sanitize description, replace ':' with ' '
 #. create the underlying hidden ALSA node
 #. not suitable for loopback
-#: src/scripts/monitors/alsa.lua:178
+#: src/scripts/monitors/alsa.lua:180
 #, lua-format
 msgid "Split %s"
 msgstr "分离 %s"
@@ -57,6 +58,7 @@ msgstr "分离 %s"
 #. Close the ALSA device by setting the profile to Off
 #. Re-open the ALSA device by restoring the profile after a delay
 #. The device may have been removed or re-created in the meantime
+#. remove a node that is still being created because we are replacing it
 #. set the device id and spa factory name; REQUIRED, do not change
 #. set the default pause-on-idle setting
 #. try to negotiate the max amount of channels
@@ -79,20 +81,26 @@ msgstr "分离 %s"
 #. handle split HW node
 #. create split PCM node
 #. create the node
+#. the node was replaced or removed while being created
 #. ensure the device has an appropriate name
 #. deduplicate devices with the same name
 #. ensure the device has a description
-#: src/scripts/monitors/alsa.lua:643
+#: src/scripts/monitors/alsa.lua:673
 msgid "Loopback"
 msgstr "回环"
 
-#: src/scripts/monitors/alsa.lua:645
+#: src/scripts/monitors/alsa.lua:675
 msgid "Built-in Audio"
 msgstr "内置音频"
 
-#: src/scripts/monitors/alsa.lua:647
+#: src/scripts/monitors/alsa.lua:677
 msgid "Modem"
 msgstr "调制解调器"
+
+#. PCI sound cards by NVIDIA, AMD and Intel that are not built-in are graphics cards
+#: src/scripts/monitors/alsa.lua:680
+msgid "Graphics Card"
+msgstr "显卡"
 
 #. ensure the device has a nick
 #. set the icon name
