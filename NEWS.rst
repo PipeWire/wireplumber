@@ -1,5 +1,56 @@
-WirePlumber 0.5.19
+WirePlumber 0.5.20
 ~~~~~~~~~~~~~~~~~~
+
+Additions & Enhancements:
+
+  - ASHA hearing aid outputs are now named after the set's HiSyncId, and their
+    volume, mute and balance are saved for the set, so that they persist when
+    the other hearing aid becomes the leading device (!988)
+
+  - Settings changes now also push a ``setting-changed`` event, so that scripts
+    can handle them with event hooks (!943)
+
+  - Reimplemented the event hook sorting using Kahn's algorithm, which is
+    simpler and allocates less memory (!986)
+
+  - Non built-in PCI sound cards from NVIDIA, AMD and Intel are now named
+    "Graphics Card" instead of after their chip or kernel driver (!993)
+
+Fixes:
+
+  - Fixed sandboxed screencast clients being given access to all objects,
+    overriding the restrictions set by the portal, which allowed them to see
+    all nodes (!948)
+
+  - Fixed camera portal clients no longer being linked with recent PipeWire
+    versions, which also check for port permissions, by giving ports the
+    permissions of their node (!968)
+
+  - Fixed changes to other device entries of the permission store, such as the
+    microphone, granting or revoking camera access to portal clients (!970)
+
+  - Fixed a second ALSA node with a ".2" name suffix being created when its
+    info changes while it is still being created (!991)
+
+  - Fixed streams failing to link and getting destroyed when toggling the mono
+    audio setting (!943)
+
+  - Fixed the Xen VM type being reported as "zen", the VMware/VirtualBox regex
+    in the ALSA VM rules, and VMs of types unknown to WirePlumber not being
+    detected, so that the VM rules apply to them (#1054; !946, !950)
+
+  - Fixed objects being left partially activated when their activation fails
+    or is cancelled. The features enabled by that activation are now
+    deactivated again (!973)
+
+  - Fixed proxies of registry objects not being able to be bound again after
+    destroying them (!972)
+
+Past releases
+~~~~~~~~~~~~~
+
+WirePlumber 0.5.19
+..................
 
 Additions & Enhancements:
 
@@ -63,9 +114,6 @@ Fixes:
 
   - Fixed object activation hanging forever if exporting an object to PipeWire
     fails, by returning an error instead (#1019; !937)
-
-Past releases
-~~~~~~~~~~~~~
 
 WirePlumber 0.5.18
 ..................
