@@ -184,7 +184,7 @@ component_rule_match_cb (gpointer data, const gchar * action, WpSpaJson * value,
     /* extract key */
     if (!wp_iterator_next (it, &item))
       break;
-    key = wp_spa_json_to_string (g_value_get_boxed (&item));
+    key = wp_spa_json_parse_string (g_value_get_boxed (&item));
     g_value_unset (&item);
 
     /* extract value */
@@ -193,7 +193,7 @@ component_rule_match_cb (gpointer data, const gchar * action, WpSpaJson * value,
           "expected value for key '%s' in component rules", key);
       return FALSE;
     }
-    val = wp_spa_json_to_string (g_value_get_boxed (&item));
+    val = wp_spa_json_parse_string (g_value_get_boxed (&item));
     g_value_unset (&item);
 
     old_val = wp_properties_get (props, key);
@@ -278,7 +278,7 @@ component_data_new_from_json (WpSpaJson * json, WpProperties * features,
 
     for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
       WpSpaJson *dep = g_value_get_boxed (&item);
-      g_ptr_array_add (comp->requires, wp_spa_json_to_string (dep));
+      g_ptr_array_add (comp->requires, wp_spa_json_parse_string (dep));
     }
   }
 
@@ -289,7 +289,7 @@ component_data_new_from_json (WpSpaJson * json, WpProperties * features,
 
     for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
       WpSpaJson *dep = g_value_get_boxed (&item);
-      g_ptr_array_add (comp->wants, wp_spa_json_to_string (dep));
+      g_ptr_array_add (comp->wants, wp_spa_json_parse_string (dep));
     }
   }
 
@@ -300,7 +300,7 @@ component_data_new_from_json (WpSpaJson * json, WpProperties * features,
 
     for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
       WpSpaJson *dep = g_value_get_boxed (&item);
-      g_ptr_array_add (comp->before, wp_spa_json_to_string (dep));
+      g_ptr_array_add (comp->before, wp_spa_json_parse_string (dep));
     }
   }
 
@@ -311,7 +311,7 @@ component_data_new_from_json (WpSpaJson * json, WpProperties * features,
 
     for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
       WpSpaJson *dep = g_value_get_boxed (&item);
-      g_ptr_array_add (comp->after, wp_spa_json_to_string (dep));
+      g_ptr_array_add (comp->after, wp_spa_json_parse_string (dep));
     }
   }
 
@@ -1047,7 +1047,7 @@ parse_profile_description (WpProperties * profile, WpSpaJson * all_profiles_j,
 
     for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
       WpSpaJson *inherited_j = g_value_get_boxed (&item);
-      g_autofree gchar *inherited_profile = wp_spa_json_to_string (inherited_j);
+      g_autofree gchar *inherited_profile = wp_spa_json_parse_string (inherited_j);
 
       /* skip if already inherited - avoid loops */
       if (g_ptr_array_find_with_equal_func (inherited_set, inherited_profile,
