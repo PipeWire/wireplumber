@@ -304,6 +304,13 @@ test(
 )
 
 test(
+  'scripts/linking/allow-passthrough',
+  script_tester,
+  args: ['script-tests', 'linking/allow-passthrough.lua'],
+  env: common_env,
+)
+
+test(
   'scripts/linking/producer-as-target',
   script_tester,
   args: ['script-tests', 'linking/producer-as-target.lua'],
