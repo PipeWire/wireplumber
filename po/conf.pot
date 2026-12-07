@@ -123,6 +123,16 @@ msgstr ""
 msgid "Allow moving streams"
 msgstr ""
 
+#. /wireplumber.settings.schema/linking.allow-passthrough/description
+#: wireplumber.conf
+msgid "Always allow passthrough streams by unlinking preexisting streams from their target"
+msgstr ""
+
+#. /wireplumber.settings.schema/linking.allow-passthrough/name
+#: wireplumber.conf
+msgid "Allow passthrough"
+msgstr ""
+
 #. /wireplumber.settings.schema/linking.follow-default-target/description
 #: wireplumber.conf
 msgid "Streams connected to the default device follow when default changes"

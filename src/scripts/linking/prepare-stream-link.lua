@@ -100,6 +100,18 @@ SimpleEventHook {
       if target_claimed_exclusively () then
         log:debug (stream, "... target is linked exclusively")
         target = nil
+      elseif must_passthrough and
+          Settings.get_boolean ("linking.allow-passthrough") then
+        -- unlink the other streams, they come back when passthrough ends
+        local peers = {}
+        for target_peer in StreamLinkManager.iterate_peers (target) do
+          table.insert (peers, target_peer)
+        end
+        for _, target_peer in ipairs (peers) do
+          log:info (target_peer, "... unlinked for a passthrough stream")
+          StreamLinkManager.unlink (target_peer)
+        end
+        source:call ("schedule-rescan", "linking")
       elseif stream_utils.get_boolean_property (stream_props, "exclusive") or
           must_passthrough then
         -- a stream with no raw formats needs the target in passthrough, which

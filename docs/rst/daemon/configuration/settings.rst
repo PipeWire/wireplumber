@@ -190,6 +190,16 @@ previous section: :ref:`config_configuration_option_types`.
 
    :Default value: ``true``
 
+.. describe:: linking.allow-passthrough
+
+   A passthrough stream like AC-3 or DTS needs its target for itself. If this
+   option is enabled, already linked streams are unlinked instead and linked
+   again when the passthrough stream is gone (as long as
+   ``hooks.linking.rescan-on-stream`` is not false).
+   This is what PulseAudio's ``module-allow-passthrough`` does.
+
+   :Default value: ``false``
+
 .. describe:: linking.pause-playback
 
    When an audio sink is removed, pause media players that have streams
