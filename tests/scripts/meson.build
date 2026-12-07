@@ -432,6 +432,13 @@ test(
 )
 
 test(
+  'scripts/linking/follow-default-target-disabled',
+  script_tester,
+  args: ['script-tests', 'linking/follow-default-target-disabled.lua'],
+  env: common_env,
+)
+
+test(
   'scripts/linking/follow-default-target-metadata',
   script_tester,
   args: ['script-tests', 'linking/follow-default-target-metadata.lua'],
