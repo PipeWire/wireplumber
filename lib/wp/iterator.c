@@ -179,7 +179,7 @@ wp_iterator_next (WpIterator *self, GValue *item)
  * \ingroup wpiterator
  * \param self the iterator
  * \param func (scope call)(closure data): the fold function
- * \param ret (inout): the accumulator data
+ * \param ret the accumulator data
  * \param data the user data
  * \returns TRUE if all the items were processed, FALSE otherwise.
  */
