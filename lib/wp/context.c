@@ -113,7 +113,6 @@ wp_context_constructed (GObject * object)
 
   /* create the pipewire context */
   priv->pw_context = pw_context_new (loop, g_steal_pointer (&props), 0);
-  g_return_if_fail (priv->pw_context);
 
   /* create the connection */
   core = g_weak_ref_get (&priv->core);
@@ -260,7 +259,11 @@ wp_context_load (WpContext * self, GError ** error)
   WpProperties *conf_wp;
   struct pw_properties *conf_pw;
 
-  g_return_val_if_fail (priv->pw_context, FALSE);
+  if (!priv->pw_context) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
+        "failed to create the PipeWire context");
+    return FALSE;
+  }
 
   /* convert the sections into a pipewire-style conf dictionary */
   conf_wp = wp_properties_new_empty ();

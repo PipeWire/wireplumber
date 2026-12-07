@@ -137,6 +137,9 @@ wp_core_parse_main_socket_fd (WpCore * self)
   const gchar *str;
   gint64 fd;
 
+  if (!wp_context_get_pw_context (WP_CONTEXT (self->main_context)))
+    return;
+
   props = wp_context_get_properties (WP_CONTEXT (self->main_context));
   str = wp_properties_get (props, MAIN_SOCKET_FD_PROPERTY);
   if (!str)

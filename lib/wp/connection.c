@@ -311,7 +311,8 @@ wp_connection_connect (WpConnection * self, gint socket_fd)
   context = g_weak_ref_get (&self->context);
   g_return_val_if_fail (context, FALSE);
   pw_context = wp_context_get_pw_context (context);
-  g_return_val_if_fail (pw_context, FALSE);
+  if (!pw_context)
+    return FALSE;
 
   wp_info_object (self, "connecting to pipewire...");
 
