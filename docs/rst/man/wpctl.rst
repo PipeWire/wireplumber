@@ -141,7 +141,8 @@ Options:
   **-p**, **--pid**
     Treat ID as a process ID and affect all nodes associated with it
   **-l** *LIMIT*, **--limit** *LIMIT*
-    Limit final volume to below this value (floating point, 1.0 = 100%)
+    Limit the final volume to this value (floating point, 1.0 = 100%).
+    Default value is 1.0, so to go over 100%, you mus use this option.
   **-s** *PORT_GROUP*, **--stream** *PORT_GROUP*
     Only set the volume of the audio stream with this port group
 
@@ -149,6 +150,8 @@ Examples:
   Set volume to 50%: ``wpctl set-volume @DEFAULT_SINK@ 0.5``
 
   Increase volume by 10%: ``wpctl set-volume 42 10%+``
+
+  Increase volume by 5%, up to 150%: ``wpctl set-volume -l 1.5 42 5%+``
 
   Set volume for all nodes of PID 1234: ``wpctl set-volume --pid 1234 0.8``
 

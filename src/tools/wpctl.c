@@ -1529,6 +1529,9 @@ set_volume_parse_positional (gint argc, gchar ** argv, GError **error)
     return FALSE;
   }
 
+  if (cmdline.set_volume.limit <= 0)
+    cmdline.set_volume.limit = 1.0;
+
   regex = g_regex_new ("^(\\d*\\.?\\d*)(%?)([-+]?)$", 0, 0, NULL);
 
   if (g_regex_match(regex, argv[3], 0, &info)) {
@@ -1581,6 +1584,7 @@ do_set_volume (WpCtl * self, WpStream *stream)
   gboolean res = FALSE;
   gdouble curr_volume = 1.0;
   gdouble new_volume = cmdline.set_volume.volume;
+  gdouble limit;
 
   if (cmdline.set_volume.type == 's') {
     g_signal_emit_by_name (mixer_api, "get-volume", stream, &variant);
@@ -1596,11 +1600,12 @@ do_set_volume (WpCtl * self, WpStream *stream)
   if (new_volume < 0) {
     new_volume = 0.0;
   }
-  if (cmdline.set_volume.limit > 0) {
-    if (new_volume > cmdline.set_volume.limit) {
-      new_volume = cmdline.set_volume.limit;
-    }
-  }
+  /* never lower volume when increasing it, even if it is already above the limit */
+  limit = cmdline.set_volume.limit;
+  if (cmdline.set_volume.type == 's')
+    limit = MAX (limit, curr_volume);
+  if (new_volume > limit)
+    new_volume = limit;
 
   g_variant_builder_add (&b, "{sv}", "volume",
       g_variant_new_double (new_volume));
@@ -3176,7 +3181,7 @@ static const struct subcommand {
         "Selects all nodes associated to the given PID number", NULL },
       { "limit", 'l', G_OPTION_FLAG_NONE, G_OPTION_ARG_DOUBLE,
         &cmdline.set_volume.limit,
-        "Limits the final volume percentage to below this value. (floating point, 1.0 is 100%)", NULL },
+        "Limits the final volume to this value (floating point, default 1.0 is 100%)", NULL },
       { "stream", 's', G_OPTION_FLAG_NONE, G_OPTION_ARG_STRING,
         &cmdline.set_volume.stream,
         "Only uses the audio stream of ID with this port group",
