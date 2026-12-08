@@ -90,6 +90,12 @@ function collectAvailableStreams (streams_om, devices_om, stream_type, shapes)
       goto next_stream
     end
 
+    -- internal streams are never exposed as defaults
+    local media_class = stream:get_property ("media.class")
+    if media_class and media_class:find ("/Internal$") then
+      goto next_stream
+    end
+
     -- if the stream is associated to a real device, check that its node has
     -- available routes
     if not stream_utils.has_available_routes (stream, devices_om) then

@@ -143,6 +143,13 @@ test(
 )
 
 test(
+  'scripts/default-streams/skip-internal',
+  script_tester,
+  args: ['script-tests', 'default-streams/skip-internal.lua'],
+  env: common_env,
+)
+
+test(
   'scripts/node/suspend-idle-source',
   script_tester,
   args: ['script-tests', 'node/suspend-idle-source.lua'],
