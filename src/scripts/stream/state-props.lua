@@ -405,9 +405,10 @@ function formKey (stream, properties)
     end
   end
 
-  -- each stream of a node has its own props
+  -- each stream of a node has its own props, except for the Notification key,
+  -- which is shared with pipewire-pulse through the route-settings metadata
   local port_group = stream:get_port_group ()
-  if key_base and port_group then
+  if key_base and port_group and properties ["media.role"] ~= "Notification" then
     key_base = key_base .. ":stream:" .. port_group
   end
 
