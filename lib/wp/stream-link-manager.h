@@ -9,20 +9,10 @@
 #ifndef __WIREPLUMBER_STREAM_LINK_MANAGER_H__
 #define __WIREPLUMBER_STREAM_LINK_MANAGER_H__
 
-#include "object.h"
+#include "plugin.h"
 #include "stream-link.h"
 
 G_BEGIN_DECLS
-
-/*!
- * \brief Flags to be used as WpObjectFeatures on WpStreamLinkManager.
- * \ingroup wpstreamlinkmanager
- * \since 0.6.0
- */
-typedef enum { /*< flags >*/
-  /*! Loads the stream link manager */
-  WP_STREAM_LINK_MANAGER_FEATURE_LOADED = (1 << 0),
-} WpStreamLinkManagerFeatures;
 
 /*!
  * \brief The WpStreamLinkManager GType
@@ -32,18 +22,13 @@ typedef enum { /*< flags >*/
 #define WP_TYPE_STREAM_LINK_MANAGER (wp_stream_link_manager_get_type ())
 WP_API
 G_DECLARE_FINAL_TYPE (WpStreamLinkManager, wp_stream_link_manager, WP,
-    STREAM_LINK_MANAGER, WpObject)
+    STREAM_LINK_MANAGER, WpPlugin)
 
 WP_API
-WpStreamLinkManager * wp_stream_link_manager_new (WpCore *core,
-    const gchar *name);
+WpStreamLinkManager * wp_stream_link_manager_new (WpCore *core);
 
 WP_API
-WpStreamLinkManager * wp_stream_link_manager_find (WpCore * core,
-    const gchar *name);
-
-WP_API
-const gchar * wp_stream_link_manager_get_name (WpStreamLinkManager *self);
+WpStreamLinkManager * wp_stream_link_manager_find (WpCore * core);
 
 WP_API
 WpStreamLink * wp_stream_link_manager_find_link (WpStreamLinkManager *self,

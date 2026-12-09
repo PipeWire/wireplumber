@@ -37,92 +37,27 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-stream-link-manager")
  * using wp_stream_link_manager_find_link(), and to enumerate related streams
  * using wp_stream_link_manager_new_peers_iterator().
  *
- * When activated with the WP_STREAM_LINK_MANAGER_FEATURE_LOADED feature, the
+ * When activated with the WP_PLUGIN_FEATURE_ENABLED feature, the
  * stream link manager monitors the PipeWire graph and automatically creates
  * corresponding WpStreamLink objects for any PipeWire links it discovers.
  * It also tracks stream additions and removals, cleaning up obsolete links.
  */
 
-enum {
-  PROP_0,
-  PROP_NAME,
-  N_PROPS,
-};
-
-static GParamSpec *properties[N_PROPS] = { NULL, };
-
 struct _WpStreamLinkManager
 {
-  WpObject parent;
-
-  /* Props */
-  gchar *name;
+  WpPlugin parent;
 
   WpObjectManager *om;
   GPtrArray *stream_links;
   guint pending_stream_links;
 };
 
-G_DEFINE_TYPE (WpStreamLinkManager, wp_stream_link_manager, WP_TYPE_OBJECT)
+G_DEFINE_TYPE (WpStreamLinkManager, wp_stream_link_manager, WP_TYPE_PLUGIN)
 
 static void
 wp_stream_link_manager_init (WpStreamLinkManager * self)
 {
   self->stream_links = g_ptr_array_new_with_free_func (g_object_unref);
-}
-
-static void
-wp_stream_link_manager_set_property (GObject * object, guint property_id,
-    const GValue * value, GParamSpec * pspec)
-{
-  WpStreamLinkManager *self = WP_STREAM_LINK_MANAGER (object);
-
-  switch (property_id) {
-  case PROP_NAME:
-    g_clear_pointer (&self->name, g_free);
-    self->name = g_value_dup_string (value);
-    break;
-  default:
-    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
-    break;
-  }
-}
-
-static void
-wp_stream_link_manager_get_property (GObject * object, guint property_id,
-    GValue * value, GParamSpec * pspec)
-{
-  WpStreamLinkManager *self = WP_STREAM_LINK_MANAGER (object);
-
-  switch (property_id) {
-  case PROP_NAME:
-    g_value_set_string (value, self->name);
-    break;
-  default:
-    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
-    break;
-  }
-}
-
-enum {
-  STEP_LOAD = WP_TRANSITION_STEP_CUSTOM_START,
-};
-
-static WpObjectFeatures
-wp_stream_link_manager_get_supported_features (WpObject * self)
-{
-  return WP_STREAM_LINK_MANAGER_FEATURE_LOADED;
-}
-
-static guint
-wp_stream_link_manager_activate_get_next_step (WpObject * object,
-    WpFeatureActivationTransition * transition, guint step,
-    WpObjectFeatures missing)
-{
-  g_return_val_if_fail (missing == WP_STREAM_LINK_MANAGER_FEATURE_LOADED,
-      WP_TRANSITION_STEP_ERROR);
-
-  return STEP_LOAD;
 }
 
 /* Finds all the peer streams of the given stream. The peers are weak refs on
@@ -268,7 +203,7 @@ on_stream_link_activated (WpObject * sl, GAsyncResult * res,
   if (self->pending_stream_links == 0) {
     wp_info_object (self, "finishing activation with stream links...");
     wp_object_update_features (WP_OBJECT (self),
-        WP_STREAM_LINK_MANAGER_FEATURE_LOADED, 0);
+        WP_PLUGIN_FEATURE_ENABLED, 0);
   }
 }
 
@@ -373,47 +308,36 @@ on_om_installed (WpObjectManager *om, GAsyncResult *res, gpointer d)
   if (self->pending_stream_links == 0) {
     wp_info_object (self, "finishing activation without stream links...");
     wp_object_update_features (WP_OBJECT (self),
-        WP_STREAM_LINK_MANAGER_FEATURE_LOADED, 0);
+        WP_PLUGIN_FEATURE_ENABLED, 0);
   }
 }
 
 static void
-wp_stream_link_manager_activate_execute_step (WpObject * object,
-    WpFeatureActivationTransition * transition, guint step,
-    WpObjectFeatures missing)
+wp_stream_link_manager_enable (WpPlugin * plugin, WpTransition * transition)
 {
-  WpStreamLinkManager * self = WP_STREAM_LINK_MANAGER (object);
+  WpStreamLinkManager * self = WP_STREAM_LINK_MANAGER (plugin);
   g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
 
-  switch (step) {
-  case STEP_LOAD: {
-    g_return_if_fail (self->pending_stream_links == 0);
+  g_return_if_fail (self->pending_stream_links == 0);
 
-    g_return_if_fail (self->om == NULL);
-    self->om = wp_object_manager_new (core);
+  g_return_if_fail (self->om == NULL);
+  self->om = wp_object_manager_new (core);
 
-    wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
-    wp_object_manager_add_interest (self->om, WP_TYPE_LINK, NULL);
-    wp_object_manager_request_object_features (self->om,
-        WP_TYPE_STREAM, WP_OBJECT_FEATURES_ALL);
-    wp_object_manager_request_object_features (self->om,
-        WP_TYPE_LINK, WP_OBJECT_FEATURES_ALL);
-    wp_object_activate (WP_OBJECT (self->om),
-        WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
-        (GAsyncReadyCallback) on_om_installed, g_object_ref (transition));
-    break;
-  }
-  case WP_TRANSITION_STEP_ERROR:
-    break;
-  default:
-    g_assert_not_reached ();
-  }
+  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
+  wp_object_manager_add_interest (self->om, WP_TYPE_LINK, NULL);
+  wp_object_manager_request_object_features (self->om,
+      WP_TYPE_STREAM, WP_OBJECT_FEATURES_ALL);
+  wp_object_manager_request_object_features (self->om,
+      WP_TYPE_LINK, WP_OBJECT_FEATURES_ALL);
+  wp_object_activate (WP_OBJECT (self->om),
+      WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
+      (GAsyncReadyCallback) on_om_installed, g_object_ref (transition));
 }
 
 static void
-wp_stream_link_manager_deactivate (WpObject * object, WpObjectFeatures features)
+wp_stream_link_manager_disable (WpPlugin * plugin)
 {
-  WpStreamLinkManager *self = WP_STREAM_LINK_MANAGER (object);
+  WpStreamLinkManager *self = WP_STREAM_LINK_MANAGER (plugin);
   g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
 
   /* Deactivate and unregister all stream links from the core */
@@ -428,8 +352,16 @@ wp_stream_link_manager_deactivate (WpObject * object, WpObjectFeatures features)
   g_clear_object (&self->om);
   g_ptr_array_set_size (self->stream_links, 0);
   self->pending_stream_links = 0;
+}
 
-  wp_object_update_features (WP_OBJECT (self), 0, WP_OBJECT_FEATURES_ALL);
+/* disable() only runs while enabled, so also clean up after a failed
+   activation */
+static void
+wp_stream_link_manager_dispose (GObject * object)
+{
+  wp_stream_link_manager_disable (WP_PLUGIN (object));
+
+  G_OBJECT_CLASS (wp_stream_link_manager_parent_class)->dispose (object);
 }
 
 static void
@@ -439,9 +371,6 @@ wp_stream_link_manager_finalize (GObject * object)
 
   g_clear_pointer (&self->stream_links, g_ptr_array_unref);
 
-  /* Props */
-  g_clear_pointer (&self->name, g_free);
-
   G_OBJECT_CLASS (wp_stream_link_manager_parent_class)->finalize (object);
 }
 
@@ -449,25 +378,13 @@ static void
 wp_stream_link_manager_class_init (WpStreamLinkManagerClass * klass)
 {
   GObjectClass *object_class = (GObjectClass *) klass;
-  WpObjectClass * wpobject_class = (WpObjectClass *) klass;
+  WpPluginClass *plugin_class = (WpPluginClass *) klass;
 
+  object_class->dispose = wp_stream_link_manager_dispose;
   object_class->finalize = wp_stream_link_manager_finalize;
-  object_class->set_property = wp_stream_link_manager_set_property;
-  object_class->get_property = wp_stream_link_manager_get_property;
 
-  wpobject_class->get_supported_features =
-      wp_stream_link_manager_get_supported_features;
-  wpobject_class->activate_get_next_step =
-      wp_stream_link_manager_activate_get_next_step;
-  wpobject_class->activate_execute_step =
-      wp_stream_link_manager_activate_execute_step;
-  wpobject_class->deactivate = wp_stream_link_manager_deactivate;
-
-  properties[PROP_NAME] = g_param_spec_string ("name", "name",
-      "The name of the stream link manager", NULL,
-      G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
-
-  g_object_class_install_properties (object_class, N_PROPS, properties);
+  plugin_class->enable = wp_stream_link_manager_enable;
+  plugin_class->disable = wp_stream_link_manager_disable;
 }
 
 /*!
@@ -475,70 +392,43 @@ wp_stream_link_manager_class_init (WpStreamLinkManagerClass * klass)
  * \ingroup wpstreamlinkmanager
  * \since 0.6.0
  * \param core the core associated with the stream link manager
- * \param name the name of stream link manager
  * \returns (transfer full): the new WpStreamLinkManager
  */
 WpStreamLinkManager *
-wp_stream_link_manager_new (WpCore *core, const char *name)
+wp_stream_link_manager_new (WpCore *core)
 {
   g_return_val_if_fail (core, NULL);
   return g_object_new (WP_TYPE_STREAM_LINK_MANAGER,
       "core", core,
-      "name", name ? name : "default",
+      "name", "stream-link-manager",
       NULL);
 }
 
 static gboolean
-find_stream_link_manager_func (gpointer g_object, gpointer name)
+find_stream_link_manager_func (gpointer g_object, gpointer data)
 {
-  WpStreamLinkManager *slm;
-
-  if (!WP_IS_STREAM_LINK_MANAGER (g_object))
-    return FALSE;
-
-  if (!name)
-    return TRUE;
-
-  slm = WP_STREAM_LINK_MANAGER (g_object);
-  return g_str_equal (wp_stream_link_manager_get_name (slm), (gchar *) name);
+  return WP_IS_STREAM_LINK_MANAGER (g_object);
 }
 
 /*!
- * \brief Finds a registered WpStreamLinkManager object by name
+ * \brief Finds the registered WpStreamLinkManager object
  *
  * \ingroup wpstreamlinkmanager
  * \since 0.6.0
  * \param core the WpCore
- * \param name (nullable): the name of stream link manager; NULL returns the
- *    first settings object that is found.
  * \returns (transfer full) (nullable): the WpStreamLinkManager object, or NULL
  *    if not found.
  */
 WpStreamLinkManager *
-wp_stream_link_manager_find (WpCore * core, const gchar * name)
+wp_stream_link_manager_find (WpCore * core)
 {
   GObject *slm;
 
   g_return_val_if_fail (WP_IS_CORE (core), NULL);
 
   slm = wp_registry_find_object (wp_core_get_registry (core),
-      (GEqualFunc) find_stream_link_manager_func, name);
+      (GEqualFunc) find_stream_link_manager_func, NULL);
   return slm ? WP_STREAM_LINK_MANAGER (slm) : NULL;
-}
-
-/*!
- * \brief Gets the name of the stream link manager
- * \ingroup wpstreamlinkmanager
- * \since 0.6.0
- * \param self the stream link manager
- * \returns the name of the stream link manager
- */
-const gchar *
-wp_stream_link_manager_get_name (WpStreamLinkManager *self)
-{
-  g_return_val_if_fail (WP_IS_STREAM_LINK_MANAGER (self), NULL);
-
-  return self->name;
 }
 
 /*!

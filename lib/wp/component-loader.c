@@ -922,8 +922,7 @@ load_stream_link_manager (GTask * task, WpCore * core, WpSpaJson * args)
 {
   wp_info_object (core, "loading stream link manager...");
 
-  WpStreamLinkManager *stream_link_manager = wp_stream_link_manager_new (core,
-      NULL);
+  WpStreamLinkManager *stream_link_manager = wp_stream_link_manager_new (core);
   g_task_return_pointer (task, stream_link_manager, g_object_unref);
 }
 

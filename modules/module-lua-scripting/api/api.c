@@ -2040,9 +2040,9 @@ static int
 stream_link_manager_get_name (lua_State *L)
 {
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   if (slm)
-    lua_pushstring (L, wp_stream_link_manager_get_name (slm));
+    lua_pushstring (L, wp_plugin_get_name (WP_PLUGIN (slm)));
   else
     lua_pushnil (L);
   return 1;
@@ -2054,7 +2054,7 @@ stream_link_manager_find_link (lua_State *L)
   WpStream *output = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   WpStream *input = wplua_checkobject (L, 2, WP_TYPE_STREAM);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   g_autoptr (WpStreamLink) link = NULL;
 
   if (slm)
@@ -2073,7 +2073,7 @@ stream_link_manager_create_link (lua_State *L)
   WpStream *output = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   WpStream *input = wplua_checkobject (L, 2, WP_TYPE_STREAM);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   g_autoptr (WpStreamLink) link = NULL;
 
   if (slm)
@@ -2092,7 +2092,7 @@ stream_link_manager_link (lua_State *L)
   WpStream *subject = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   WpStream *target = wplua_checkobject (L, 2, WP_TYPE_STREAM);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   g_autoptr (WpStreamLink) link = NULL;
 
   if (slm)
@@ -2110,7 +2110,7 @@ stream_link_manager_remove_link (lua_State *L)
 {
   WpStreamLink *link = wplua_checkobject (L, 1, WP_TYPE_STREAM_LINK);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   if (slm)
     wp_stream_link_manager_remove_link (slm, link);
   return 0;
@@ -2121,7 +2121,7 @@ stream_link_manager_unlink (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   lua_pushboolean (L, slm && wp_stream_link_manager_unlink (slm, stream));
   return 1;
 }
@@ -2131,7 +2131,7 @@ stream_link_manager_get_peers_count (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   if (slm)
     lua_pushinteger (L, wp_stream_link_manager_get_peers_count (slm, stream));
   else
@@ -2144,7 +2144,7 @@ stream_link_manager_iterate_peers (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   g_autoptr (WpIterator) it = NULL;
 
   if (slm)
@@ -2158,7 +2158,7 @@ stream_link_manager_iterate_links (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L), NULL);
+      get_wp_core (L));
   g_autoptr (WpIterator) it = NULL;
 
   if (slm)

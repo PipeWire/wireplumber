@@ -8,7 +8,8 @@ Stream Manager
    digraph inheritance {
       rankdir=LR;
       GObject -> WpObject;
-      WpObject -> WpStreamManager;
+      WpObject -> WpPlugin;
+      WpPlugin -> WpStreamManager;
    }
 
 .. doxygenstruct:: WpStreamManager

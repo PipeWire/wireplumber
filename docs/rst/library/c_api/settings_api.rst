@@ -10,7 +10,8 @@ Settings
       GBoxed -> WpSettingsSpec;
       GBoxed -> WpSettingsItem;
       GObject -> WpObject;
-      WpObject -> WpSettings;
+      WpObject -> WpPlugin;
+      WpPlugin -> WpSettings;
    }
 
 .. doxygenstruct:: WpSettingsSpec

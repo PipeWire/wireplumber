@@ -493,7 +493,7 @@ wp_standard_event_source_enable (WpPlugin * plugin, WpTransition * transition)
   /* push an event when a setting changes */
   self->settings = wp_settings_find (core, NULL);
   if (self->settings && wp_object_test_active_features (
-          WP_OBJECT (self->settings), WP_SETTINGS_LOADED))
+          WP_OBJECT (self->settings), WP_PLUGIN_FEATURE_ENABLED))
     self->settings_sub_id = wp_settings_subscribe (self->settings, "*",
         (WpSettingsChangedCallback) on_setting_changed, self);
 }
@@ -511,7 +511,7 @@ wp_standard_event_source_disable (WpPlugin * plugin)
 
   /* the subscription is already gone if the settings were deactivated */
   if (self->settings_sub_id && wp_object_test_active_features (
-          WP_OBJECT (self->settings), WP_SETTINGS_LOADED))
+          WP_OBJECT (self->settings), WP_PLUGIN_FEATURE_ENABLED))
     wp_settings_unsubscribe (self->settings, self->settings_sub_id);
   self->settings_sub_id = 0;
   g_clear_object (&self->settings);

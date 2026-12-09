@@ -384,7 +384,7 @@ wp_settings_item_get_value (WpSettingsItem * self)
 
 struct _WpSettings
 {
-  WpObject parent;
+  WpPlugin parent;
 
   /* element-type: Callback* */
   GPtrArray *callbacks;
@@ -420,7 +420,7 @@ enum {
   PROP_WAIT_FOR_METADATA,
 };
 
-G_DEFINE_TYPE (WpSettings, wp_settings, WP_TYPE_OBJECT)
+G_DEFINE_TYPE (WpSettings, wp_settings, WP_TYPE_PLUGIN)
 
 static void
 wp_settings_init (WpSettings * self)
@@ -477,27 +477,6 @@ wp_settings_get_property (GObject * object, guint property_id,
     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
     break;
   }
-}
-
-enum {
-  STEP_LOAD = WP_TRANSITION_STEP_CUSTOM_START,
-};
-
-static WpObjectFeatures
-wp_settings_get_supported_features (WpObject * self)
-{
-  return WP_SETTINGS_LOADED;
-}
-
-static guint
-wp_settings_activate_get_next_step (WpObject * object,
-    WpFeatureActivationTransition * transition, guint step,
-    WpObjectFeatures missing)
-{
-  g_return_val_if_fail (missing == WP_SETTINGS_LOADED,
-      WP_TRANSITION_STEP_ERROR);
-
-  return STEP_LOAD;
 }
 
 static void
@@ -693,7 +672,7 @@ check_metadata (WpObjectManager * om, WpTransition * transition)
   load_metadata (self, metadata);
   load_metadata (self, metadata_schema);
   load_metadata (self, metadata_persistent);
-  wp_object_update_features (WP_OBJECT (self), WP_SETTINGS_LOADED, 0);
+  wp_object_update_features (WP_OBJECT (self), WP_PLUGIN_FEATURE_ENABLED, 0);
 }
 
 static void
@@ -716,60 +695,55 @@ on_metadata_om_installed (WpObjectManager * om, GAsyncResult * res, gpointer d)
 }
 
 static void
-wp_settings_activate_execute_step (WpObject * object,
-    WpFeatureActivationTransition * transition, guint step,
-    WpObjectFeatures missing)
+wp_settings_enable (WpPlugin * plugin, WpTransition * transition)
 {
-  WpSettings * self = WP_SETTINGS (object);
-  g_autoptr (WpCore) core = wp_object_get_core (object);
+  WpSettings * self = WP_SETTINGS (plugin);
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
 
-  switch (step) {
-  case STEP_LOAD: {
-    self->callbacks = g_ptr_array_new_with_free_func
-        ((GDestroyNotify) callback_unref);
+  self->callbacks = g_ptr_array_new_with_free_func
+      ((GDestroyNotify) callback_unref);
 
-    self->metadata_om = wp_object_manager_new (core);
-    wp_object_manager_add_interest (self->metadata_om, WP_TYPE_METADATA,
-        WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s",
-            self->metadata_name, NULL);
-    wp_object_manager_add_interest (self->metadata_om, WP_TYPE_METADATA,
-        WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s",
-            self->metadata_schema_name, NULL);
-    wp_object_manager_add_interest (self->metadata_om, WP_TYPE_METADATA,
-        WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s",
-            self->metadata_persistent_name, NULL);
-    wp_object_manager_request_object_features (self->metadata_om,
-        WP_TYPE_METADATA, WP_OBJECT_FEATURES_ALL);
-    if (self->wait_for_metadata)
-      g_signal_connect_object (self->metadata_om, "objects-changed",
-          G_CALLBACK (check_metadata), transition, 0);
-    wp_object_activate (WP_OBJECT (self->metadata_om),
-        WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
-        (GAsyncReadyCallback) on_metadata_om_installed,
-        g_object_ref (transition));
+  self->metadata_om = wp_object_manager_new (core);
+  wp_object_manager_add_interest (self->metadata_om, WP_TYPE_METADATA,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s",
+          self->metadata_name, NULL);
+  wp_object_manager_add_interest (self->metadata_om, WP_TYPE_METADATA,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s",
+          self->metadata_schema_name, NULL);
+  wp_object_manager_add_interest (self->metadata_om, WP_TYPE_METADATA,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s",
+          self->metadata_persistent_name, NULL);
+  wp_object_manager_request_object_features (self->metadata_om,
+      WP_TYPE_METADATA, WP_OBJECT_FEATURES_ALL);
+  if (self->wait_for_metadata)
+    g_signal_connect_object (self->metadata_om, "objects-changed",
+        G_CALLBACK (check_metadata), transition, 0);
+  wp_object_activate (WP_OBJECT (self->metadata_om),
+      WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
+      (GAsyncReadyCallback) on_metadata_om_installed,
+      g_object_ref (transition));
 
-    wp_info_object (self, "looking for metadata object named %s",
-        self->metadata_name);
-    break;
-  }
-  case WP_TRANSITION_STEP_ERROR:
-    g_clear_object (&self->metadata_om);
-    g_clear_pointer (&self->callbacks, g_ptr_array_unref);
-    break;
-  default:
-    g_assert_not_reached ();
-  }
+  wp_info_object (self, "looking for metadata object named %s",
+      self->metadata_name);
 }
 
 static void
-wp_settings_deactivate (WpObject * object, WpObjectFeatures features)
+wp_settings_disable (WpPlugin * plugin)
 {
-  WpSettings *self = WP_SETTINGS (object);
+  WpSettings *self = WP_SETTINGS (plugin);
 
   g_clear_object (&self->metadata_om);
   g_clear_pointer (&self->callbacks, g_ptr_array_unref);
+}
 
-  wp_object_update_features (WP_OBJECT (self), 0, WP_OBJECT_FEATURES_ALL);
+/* disable() only runs while enabled, so also clean up after a failed
+   activation */
+static void
+wp_settings_dispose (GObject * object)
+{
+  wp_settings_disable (WP_PLUGIN (object));
+
+  G_OBJECT_CLASS (wp_settings_parent_class)->dispose (object);
 }
 
 static void
@@ -796,16 +770,15 @@ static void
 wp_settings_class_init (WpSettingsClass * klass)
 {
   GObjectClass * object_class = (GObjectClass *) klass;
-  WpObjectClass * wpobject_class = (WpObjectClass *) klass;
+  WpPluginClass * plugin_class = (WpPluginClass *) klass;
 
+  object_class->dispose = wp_settings_dispose;
   object_class->finalize = wp_settings_finalize;
   object_class->set_property = wp_settings_set_property;
   object_class->get_property = wp_settings_get_property;
 
-  wpobject_class->get_supported_features = wp_settings_get_supported_features;
-  wpobject_class->activate_get_next_step = wp_settings_activate_get_next_step;
-  wpobject_class->activate_execute_step = wp_settings_activate_execute_step;
-  wpobject_class->deactivate = wp_settings_deactivate;
+  plugin_class->enable = wp_settings_enable;
+  plugin_class->disable = wp_settings_disable;
 
   g_object_class_install_property (object_class, PROP_METADATA_NAME,
       g_param_spec_string ("metadata-name", "metadata-name",
@@ -836,6 +809,7 @@ wp_settings_new (WpCore * core, const gchar * metadata_name,
 {
   return g_object_new (WP_TYPE_SETTINGS,
       "core", core,
+      "name", "settings-instance",
       "metadata-name", metadata_name ? metadata_name : "sm-settings",
       "wait-for-metadata", wait_for_metadata,
       NULL);

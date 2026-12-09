@@ -667,7 +667,7 @@ on_stream_manager_activated (WpObject *o, GAsyncResult *res, WpDot *dot)
 
   --dot->pending_plugins;
 
-  stream_link_manager = wp_stream_link_manager_new (dot->core, NULL);
+  stream_link_manager = wp_stream_link_manager_new (dot->core);
   wp_object_activate (WP_OBJECT (stream_link_manager),
       WP_OBJECT_FEATURES_ALL,
       NULL,

@@ -455,7 +455,7 @@ print_stream_links (WpCtl *self, const gchar *indent, WpStream *stream)
   g_auto (GValue) val = G_VALUE_INIT;
   g_autoptr (GEnumClass) klass = g_type_class_ref (WP_TYPE_LINK_STATE);
 
-  slm = wp_stream_link_manager_find (self->core, NULL);
+  slm = wp_stream_link_manager_find (self->core);
   if (!slm)
     return;
 

@@ -47,14 +47,14 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-stream-manager")
  * video nodes. The streams are registered with the WpCore for other components
  * to discover and use.
  *
- * When activated with the WP_STREAM_MANAGER_FEATURE_LOADED feature, the
+ * When activated with the WP_PLUGIN_FEATURE_ENABLED feature, the
  * stream manager enters its operational state where it automatically handles
  * node monitoring and stream creation/destruction.
  */
 
 struct _WpStreamManager
 {
-  WpObject parent;
+  WpPlugin parent;
 
   WpObjectManager *nodes_om;
   guint pending_enum_port_config;
@@ -62,34 +62,13 @@ struct _WpStreamManager
   GHashTable *node_streams;
 };
 
-G_DEFINE_TYPE (WpStreamManager, wp_stream_manager, WP_TYPE_OBJECT)
+G_DEFINE_TYPE (WpStreamManager, wp_stream_manager, WP_TYPE_PLUGIN)
 
 static void
 wp_stream_manager_init (WpStreamManager * self)
 {
   self->node_streams = g_hash_table_new_full (g_direct_hash,
       g_direct_equal, NULL, (GDestroyNotify)g_ptr_array_unref);
-}
-
-enum {
-  STEP_LOAD = WP_TRANSITION_STEP_CUSTOM_START,
-};
-
-static WpObjectFeatures
-wp_stream_manager_get_supported_features (WpObject * self)
-{
-  return WP_STREAM_MANAGER_FEATURE_LOADED;
-}
-
-static guint
-wp_stream_manager_activate_get_next_step (WpObject * object,
-    WpFeatureActivationTransition * transition, guint step,
-    WpObjectFeatures missing)
-{
-  g_return_val_if_fail (missing == WP_STREAM_MANAGER_FEATURE_LOADED,
-      WP_TRANSITION_STEP_ERROR);
-
-  return STEP_LOAD;
 }
 
 static void
@@ -232,7 +211,7 @@ check_activation_done (WpStreamManager * self, const gchar * reason)
   if (self->pending_enum_port_config == 0 && self->pending_streams == 0) {
     wp_info_object (self, "finishing activation %s...", reason);
     wp_object_update_features (WP_OBJECT (self),
-        WP_STREAM_MANAGER_FEATURE_LOADED, 0);
+        WP_PLUGIN_FEATURE_ENABLED, 0);
   }
 }
 
@@ -533,40 +512,29 @@ on_nodes_om_installed (WpObjectManager *om, GAsyncResult *res, gpointer d)
 }
 
 static void
-wp_stream_manager_activate_execute_step (WpObject * object,
-    WpFeatureActivationTransition * transition, guint step,
-    WpObjectFeatures missing)
+wp_stream_manager_enable (WpPlugin * plugin, WpTransition * transition)
 {
-  WpStreamManager * self = WP_STREAM_MANAGER (object);
+  WpStreamManager * self = WP_STREAM_MANAGER (plugin);
   g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
 
-  switch (step) {
-  case STEP_LOAD: {
-    g_return_if_fail (self->pending_enum_port_config == 0);
-    g_return_if_fail (self->pending_streams == 0);
+  g_return_if_fail (self->pending_enum_port_config == 0);
+  g_return_if_fail (self->pending_streams == 0);
 
-    g_return_if_fail (self->nodes_om == NULL);
-    self->nodes_om = wp_object_manager_new (core);
+  g_return_if_fail (self->nodes_om == NULL);
+  self->nodes_om = wp_object_manager_new (core);
 
-    wp_object_manager_add_interest (self->nodes_om, WP_TYPE_NODE, NULL);
-    wp_object_manager_request_object_features (self->nodes_om,
-        WP_TYPE_NODE, WP_OBJECT_FEATURES_ALL);
-    wp_object_activate (WP_OBJECT (self->nodes_om),
-        WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
-        (GAsyncReadyCallback) on_nodes_om_installed, g_object_ref (transition));
-    break;
-  }
-  case WP_TRANSITION_STEP_ERROR:
-    break;
-  default:
-    g_assert_not_reached ();
-  }
+  wp_object_manager_add_interest (self->nodes_om, WP_TYPE_NODE, NULL);
+  wp_object_manager_request_object_features (self->nodes_om,
+      WP_TYPE_NODE, WP_OBJECT_FEATURES_ALL);
+  wp_object_activate (WP_OBJECT (self->nodes_om),
+      WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
+      (GAsyncReadyCallback) on_nodes_om_installed, g_object_ref (transition));
 }
 
 static void
-wp_stream_manager_deactivate (WpObject * object, WpObjectFeatures features)
+wp_stream_manager_disable (WpPlugin * plugin)
 {
-  WpStreamManager *self = WP_STREAM_MANAGER (object);
+  WpStreamManager *self = WP_STREAM_MANAGER (plugin);
 
   /* Disconnect params-changed from all managed nodes before clearing the OM */
   if (self->nodes_om) {
@@ -583,8 +551,16 @@ wp_stream_manager_deactivate (WpObject * object, WpObjectFeatures features)
 
   self->pending_enum_port_config = 0;
   self->pending_streams = 0;
+}
 
-  wp_object_update_features (WP_OBJECT (self), 0, WP_OBJECT_FEATURES_ALL);
+/* disable() only runs while enabled, so also clean up after a failed
+   activation */
+static void
+wp_stream_manager_dispose (GObject * object)
+{
+  wp_stream_manager_disable (WP_PLUGIN (object));
+
+  G_OBJECT_CLASS (wp_stream_manager_parent_class)->dispose (object);
 }
 
 static void
@@ -601,17 +577,13 @@ static void
 wp_stream_manager_class_init (WpStreamManagerClass * klass)
 {
   GObjectClass *object_class = (GObjectClass *) klass;
-  WpObjectClass * wpobject_class = (WpObjectClass *) klass;
+  WpPluginClass *plugin_class = (WpPluginClass *) klass;
 
+  object_class->dispose = wp_stream_manager_dispose;
   object_class->finalize = wp_stream_manager_finalize;
 
-  wpobject_class->get_supported_features =
-      wp_stream_manager_get_supported_features;
-  wpobject_class->activate_get_next_step =
-      wp_stream_manager_activate_get_next_step;
-  wpobject_class->activate_execute_step =
-      wp_stream_manager_activate_execute_step;
-  wpobject_class->deactivate = wp_stream_manager_deactivate;
+  plugin_class->enable = wp_stream_manager_enable;
+  plugin_class->disable = wp_stream_manager_disable;
 }
 
 /*!
@@ -627,5 +599,6 @@ wp_stream_manager_new (WpCore *core)
   g_return_val_if_fail (core, NULL);
   return g_object_new (WP_TYPE_STREAM_MANAGER,
       "core", core,
+      "name", "stream-manager",
       NULL);
 }

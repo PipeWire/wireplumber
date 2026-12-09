@@ -118,7 +118,7 @@ looked up automatically.
 
 .. function:: StreamLinkManager.get_name()
 
-   Binds :c:func:`wp_stream_link_manager_get_name`
+   Binds :c:func:`wp_plugin_get_name`
 
    :returns: the name of the stream link manager, or nil if none is loaded
 

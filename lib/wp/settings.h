@@ -9,7 +9,7 @@
 #ifndef __WIREPLUMBER_SETTINGS_H__
 #define __WIREPLUMBER_SETTINGS_H__
 
-#include "object.h"
+#include "plugin.h"
 #include "spa-json.h"
 
 #define WP_SETTINGS_SCHEMA_METADATA_NAME_PREFIX "schema-"
@@ -95,22 +95,13 @@ WpSpaJson * wp_settings_item_get_value (WpSettingsItem * self);
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (WpSettingsItem, wp_settings_item_unref)
 
 /*!
- * \brief Flags to be used as WpObjectFeatures on WpSettings subclasses.
- * \ingroup wpsettings
- */
-typedef enum { /*< flags >*/
-  /*! Loads the settings */
-  WP_SETTINGS_LOADED = (1 << 0),
-} WpSettingsFeatures;
-
-/*!
  * \brief The WpSettings GType
  * \ingroup wpsettings
  */
 #define WP_TYPE_SETTINGS (wp_settings_get_type ())
 
 WP_API
-G_DECLARE_FINAL_TYPE (WpSettings, wp_settings, WP, SETTINGS, WpObject)
+G_DECLARE_FINAL_TYPE (WpSettings, wp_settings, WP, SETTINGS, WpPlugin)
 
 WP_API
 WpSettings * wp_settings_new (WpCore * core, const gchar * metadata_name,

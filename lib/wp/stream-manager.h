@@ -9,19 +9,9 @@
 #ifndef __WIREPLUMBER_STREAM_MANAGER_H__
 #define __WIREPLUMBER_STREAM_MANAGER_H__
 
-#include "object.h"
+#include "plugin.h"
 
 G_BEGIN_DECLS
-
-/*!
- * \brief Flags to be used as WpObjectFeatures on WpStreamManager.
- * \ingroup wpstreammanager
- * \since 0.6.0
- */
-typedef enum { /*< flags >*/
-  /*! Loads the stream manager */
-  WP_STREAM_MANAGER_FEATURE_LOADED = (1 << 0),
-} WpStreamManagerFeatures;
 
 /*!
  * \brief The WpStreamManager GType
@@ -31,7 +21,7 @@ typedef enum { /*< flags >*/
 #define WP_TYPE_STREAM_MANAGER (wp_stream_manager_get_type ())
 WP_API
 G_DECLARE_FINAL_TYPE (WpStreamManager, wp_stream_manager, WP, STREAM_MANAGER,
-    WpObject)
+    WpPlugin)
 
 WP_API
 WpStreamManager * wp_stream_manager_new (WpCore *core);
