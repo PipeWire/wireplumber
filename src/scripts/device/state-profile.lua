@@ -120,9 +120,7 @@ function updateStoredProfile (device, profile)
     return
   end
 
-  reevaluate_on_state_changed_hook:remove ()
   state_meta:set (dev_name, profile.name)
-  reevaluate_on_state_changed_hook:register ()
 
   log:info (device, string.format (
       "stored profile '%s' (%d) for device '%s'",
@@ -138,10 +136,25 @@ reevaluate_on_state_changed_hook = SimpleEventHook {
     },
   },
   execute = function (event)
+    local props = event:get_properties ()
+    local key = props ["event.subject.key"]
+    local value = props ["event.subject.value"]
     local source = event:get_source ()
     local device_om = source:call ("get-object-manager", "device")
+
     for device in device_om:iterate () do
-      source:call ("push-event", "select-profile", device, nil)
+      -- a missing key means that the whole state was cleared
+      if key == nil or device.properties ["device.name"] == key then
+        -- nothing to do if the device already uses the stored profile; this
+        -- also skips the changes made by updateStoredProfile ()
+        local current = nil
+        for p in device:iterate_params ("Profile") do
+          current = cutils.parseParam (p, "Profile").name
+        end
+        if value == nil or value ~= current then
+          source:call ("push-event", "select-profile", device, nil)
+        end
+      end
     end
   end
 }
