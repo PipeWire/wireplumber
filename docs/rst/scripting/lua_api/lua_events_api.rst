@@ -163,14 +163,19 @@ the following methods.
    Binds :c:func:`wp_event_dispatcher_register_hook`
 
    Registers the hook with the event dispatcher, so that it starts running for
-   matching events. A hook has no effect until this is called.
+   matching events. A hook has no effect until this is called. Registering a
+   hook that is already registered does nothing.
+
+   :returns: true if the hook is registered, false if it could not be
+      registered because of circular dependencies
+   :rtype: boolean
 
 .. function:: EventHook.remove(self)
 
    Binds :c:func:`wp_event_dispatcher_unregister_hook`
 
-   Unregisters the hook. This is how scripts enable and disable hooks at
-   runtime in response to a setting change; see
+   Unregisters the hook, if it is registered. This is how scripts enable and
+   disable hooks at runtime in response to a setting change; see
    :ref:`the example below <lua_events_api_toggle>`.
 
 SimpleEventHook
@@ -353,24 +358,23 @@ Enabling and disabling hooks at runtime
 
 Because :func:`EventHook.register` and :func:`EventHook.remove` can be called
 at any time, a script can react to a setting changing by adding or removing a
-hook, rather than by checking the setting on every event. This is the pattern
-used by, for example, ``linking/rescan-trigger-on-target-metadata-changed``:
+hook, rather than by checking the setting on every event. Both calls do nothing
+if the hook is already in the requested state, so the script does not need to
+keep track of it:
 
 .. code-block:: lua
 
-   local hook = nil
+   local hook = SimpleEventHook {
+     name = "example/my-hook",
+     interests = { EventInterest { Constraint { "event.type", "=", "node-added" } } },
+     execute = function (event) --[[ ... ]] end
+   }
 
    local function updateEnabled (enable)
-     if enable and not hook then
-       hook = SimpleEventHook {
-         name = "example/my-hook",
-         interests = { EventInterest { Constraint { "event.type", "=", "node-added" } } },
-         execute = function (event) --[[ ... ]] end
-       }
+     if enable then
        hook:register ()
-     elseif hook and not enable then
+     else
        hook:remove ()
-       hook = nil
      end
    end
 

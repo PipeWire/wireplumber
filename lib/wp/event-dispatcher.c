@@ -460,23 +460,29 @@ wp_event_dispatcher_push_event (WpEventDispatcher * self, WpEvent * event)
  * \brief Registers an event hook
  * \ingroup wpeventdispatcher
  *
+ * Registering a hook that is already registered does nothing.
+ *
  * \param self the event dispatcher
  * \param hook (transfer none): the hook to register
+ * \returns TRUE if the hook is registered, FALSE if it could not be
+ *   registered because of circular dependencies
  */
-void
+gboolean
 wp_event_dispatcher_register_hook (WpEventDispatcher * self,
     WpEventHook * hook)
 {
   g_autoptr (GPtrArray) event_types = NULL;
+  g_autoptr (WpEventDispatcher) registered_dispatcher = NULL;
   gboolean is_defined = FALSE;
   const gchar *hook_name;
 
-  g_return_if_fail (WP_IS_EVENT_DISPATCHER (self));
-  g_return_if_fail (WP_IS_EVENT_HOOK (hook));
+  g_return_val_if_fail (WP_IS_EVENT_DISPATCHER (self), FALSE);
+  g_return_val_if_fail (WP_IS_EVENT_HOOK (hook), FALSE);
 
-  g_autoptr (WpEventDispatcher) already_registered_dispatcher =
-      wp_event_hook_get_dispatcher (hook);
-  g_return_if_fail (already_registered_dispatcher == NULL);
+  registered_dispatcher = wp_event_hook_get_dispatcher (hook);
+  if (registered_dispatcher == self)
+    return TRUE;
+  g_return_val_if_fail (registered_dispatcher == NULL, FALSE);
 
   wp_event_hook_set_dispatcher (hook, self);
 
@@ -540,18 +546,21 @@ wp_event_dispatcher_register_hook (WpEventDispatcher * self,
   }
 
   wp_info_object (self, "Registered hook %s successfully", hook_name);
-  return;
+  return TRUE;
 
 sort_error:
   /* Unregister hook */
   wp_event_dispatcher_unregister_hook (self, hook);
   wp_warning_object (self,
       "Could not register hook %s because of circular dependencies", hook_name);
+  return FALSE;
 }
 
 /*!
  * \brief Unregisters an event hook
  * \ingroup wpeventdispatcher
+ *
+ * Unregistering a hook that is not registered does nothing.
  *
  * \param self the event dispatcher
  * \param hook (transfer none): the hook to unregister
@@ -560,15 +569,17 @@ void
 wp_event_dispatcher_unregister_hook (WpEventDispatcher * self,
     WpEventHook * hook)
 {
+  g_autoptr (WpEventDispatcher) registered_dispatcher = NULL;
   GHashTableIter iter;
   gpointer value;
 
   g_return_if_fail (WP_IS_EVENT_DISPATCHER (self));
   g_return_if_fail (WP_IS_EVENT_HOOK (hook));
 
-  g_autoptr (WpEventDispatcher) already_registered_dispatcher =
-      wp_event_hook_get_dispatcher (hook);
-  g_return_if_fail (already_registered_dispatcher == self);
+  registered_dispatcher = wp_event_hook_get_dispatcher (hook);
+  if (registered_dispatcher == NULL)
+    return;
+  g_return_if_fail (registered_dispatcher == self);
 
   wp_event_hook_set_dispatcher (hook, NULL);
 

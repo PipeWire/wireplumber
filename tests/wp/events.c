@@ -424,6 +424,67 @@ test_events_glob_deps (TestFixture *self, gconstpointer user_data)
   g_assert_true (hook_quit == self->hooks_executed->pdata [4]);
 }
 
+static void
+test_events_register_idempotent (TestFixture *self, gconstpointer user_data)
+{
+  g_autoptr (WpEventDispatcher) dispatcher = NULL;
+  g_autoptr (WpEventHook) hook = NULL;
+  g_autoptr (WpEventHook) hook_quit_h = NULL;
+  g_autoptr (WpEventHook) cycle1 = NULL;
+  g_autoptr (WpEventHook) cycle2 = NULL;
+  dispatcher = wp_event_dispatcher_get_instance (self->base.core);
+  g_assert_nonnull (dispatcher);
+
+  hook = wp_simple_event_hook_new ("hook-a", NULL, NULL,
+    g_cclosure_new ((GCallback) hook_a, self, NULL));
+  wp_interest_event_hook_add_interest (WP_INTEREST_EVENT_HOOK (hook),
+    WP_CONSTRAINT_TYPE_PW_PROPERTY, "event.type", "=s", "type1", NULL);
+
+  /* removing a hook that is not registered does nothing */
+  wp_event_dispatcher_unregister_hook (dispatcher, hook);
+
+  /* registering twice registers the hook only once */
+  g_assert_true (wp_event_dispatcher_register_hook (dispatcher, hook));
+  g_assert_true (wp_event_dispatcher_register_hook (dispatcher, hook));
+
+  hook_quit_h = wp_simple_event_hook_new ("hook-quit", NULL,
+    (const gchar *[]) { "hook-a", NULL },
+    g_cclosure_new ((GCallback) hook_quit, self, NULL));
+  wp_interest_event_hook_add_interest (WP_INTEREST_EVENT_HOOK (hook_quit_h),
+    WP_CONSTRAINT_TYPE_PW_PROPERTY, "event.type", "=s", "type1", NULL);
+  g_assert_true (wp_event_dispatcher_register_hook (dispatcher, hook_quit_h));
+
+  wp_event_dispatcher_push_event (dispatcher,
+      wp_event_new ("type1", 10, NULL, NULL, NULL));
+  g_main_loop_run (self->base.loop);
+  g_assert_cmpint (self->hooks_executed->len, ==, 2);
+  g_assert_true (hook_a == self->hooks_executed->pdata [0]);
+  g_assert_true (hook_quit == self->hooks_executed->pdata [1]);
+
+  /* removing twice does nothing the second time */
+  wp_event_dispatcher_unregister_hook (dispatcher, hook);
+  wp_event_dispatcher_unregister_hook (dispatcher, hook);
+
+  wp_event_dispatcher_push_event (dispatcher,
+      wp_event_new ("type1", 10, NULL, NULL, NULL));
+  g_main_loop_run (self->base.loop);
+  g_assert_cmpint (self->hooks_executed->len, ==, 3);
+  g_assert_true (hook_quit == self->hooks_executed->pdata [2]);
+
+  /* registering fails on circular dependencies */
+  cycle1 = wp_simple_event_hook_new ("hook-c", (const gchar *[]) { "hook-d", NULL },
+    NULL, g_cclosure_new ((GCallback) hook_c, self, NULL));
+  wp_interest_event_hook_add_interest (WP_INTEREST_EVENT_HOOK (cycle1),
+    WP_CONSTRAINT_TYPE_PW_PROPERTY, "event.type", "=s", "type2", NULL);
+  cycle2 = wp_simple_event_hook_new ("hook-d", (const gchar *[]) { "hook-c", NULL },
+    NULL, g_cclosure_new ((GCallback) hook_d, self, NULL));
+  wp_interest_event_hook_add_interest (WP_INTEREST_EVENT_HOOK (cycle2),
+    WP_CONSTRAINT_TYPE_PW_PROPERTY, "event.type", "=s", "type2", NULL);
+  g_assert_true (wp_event_dispatcher_register_hook (dispatcher, cycle1));
+  g_assert_false (wp_event_dispatcher_register_hook (dispatcher, cycle2));
+  g_assert_false (wp_event_dispatcher_register_hook (dispatcher, cycle2));
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -438,6 +499,8 @@ main (gint argc, gchar *argv[])
     test_events_setup, test_events_async_hook, test_events_teardown);
   g_test_add ("/wp/events/glob_deps", TestFixture, NULL,
     test_events_setup, test_events_glob_deps, test_events_teardown);
+  g_test_add ("/wp/events/register_idempotent", TestFixture, NULL,
+    test_events_setup, test_events_register_idempotent, test_events_teardown);
 
   return g_test_run ();
 }

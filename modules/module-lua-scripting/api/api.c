@@ -3795,8 +3795,8 @@ event_hook_register (lua_State *L)
   WpEventHook *hook = wplua_checkobject (L, 1, WP_TYPE_EVENT_HOOK);
   g_autoptr (WpEventDispatcher) dispatcher =
       wp_event_dispatcher_get_instance (get_wp_core (L));
-  wp_event_dispatcher_register_hook (dispatcher, hook);
-  return 0;
+  lua_pushboolean (L, wp_event_dispatcher_register_hook (dispatcher, hook));
+  return 1;
 }
 
 static int

@@ -33,7 +33,7 @@ WP_API
 void wp_event_dispatcher_push_event (WpEventDispatcher * self, WpEvent * event);
 
 WP_API
-void wp_event_dispatcher_register_hook (WpEventDispatcher * self,
+gboolean wp_event_dispatcher_register_hook (WpEventDispatcher * self,
     WpEventHook * hook);
 
 WP_API
