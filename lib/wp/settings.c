@@ -758,40 +758,6 @@ wp_settings_class_init (WpSettingsClass * klass)
   plugin_class->disable = wp_settings_disable;
 }
 
-static gboolean
-find_settings_func (gpointer g_object, gpointer metadata_name)
-{
-  if (!WP_IS_SETTINGS (g_object))
-    return FALSE;
-
-  if (metadata_name)
-    return g_str_equal (((WpSettings *) g_object)->metadata_name,
-        (gchar *) metadata_name);
-  else
-    return TRUE;
-}
-
-/*!
- * \brief Finds a registered WpSettings object by its metadata name
- *
- * \ingroup wpsettings
- * \param core the WpCore
- * \param metadata_name (nullable): the name of the metadata object that the
- *    settings object is associated with; NULL returns the first settings object
- *    that is found
- * \returns (transfer full) (nullable): the WpSettings object, or NULL if not
- *    found
- */
-WpSettings *
-wp_settings_find (WpCore * core, const gchar * metadata_name)
-{
-  g_return_val_if_fail (WP_IS_CORE (core), NULL);
-
-  GObject *s = wp_registry_find_object (wp_core_get_registry (core),
-      (GEqualFunc) find_settings_func, metadata_name);
-  return s ? WP_SETTINGS (s) : NULL;
-}
-
 /*!
  * \brief Gets the name of the metadata object that holds the settings
  *

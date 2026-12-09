@@ -2039,8 +2039,8 @@ static const luaL_Reg stream_link_methods[] = {
 static int
 stream_link_manager_get_name (lua_State *L)
 {
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   if (slm)
     lua_pushstring (L, wp_plugin_get_name (WP_PLUGIN (slm)));
   else
@@ -2053,8 +2053,8 @@ stream_link_manager_find_link (lua_State *L)
 {
   WpStream *output = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   WpStream *input = wplua_checkobject (L, 2, WP_TYPE_STREAM);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   g_autoptr (WpStreamLink) link = NULL;
 
   if (slm)
@@ -2072,8 +2072,8 @@ stream_link_manager_create_link (lua_State *L)
 {
   WpStream *output = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   WpStream *input = wplua_checkobject (L, 2, WP_TYPE_STREAM);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   g_autoptr (WpStreamLink) link = NULL;
 
   if (slm)
@@ -2091,8 +2091,8 @@ stream_link_manager_link (lua_State *L)
 {
   WpStream *subject = wplua_checkobject (L, 1, WP_TYPE_STREAM);
   WpStream *target = wplua_checkobject (L, 2, WP_TYPE_STREAM);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   g_autoptr (WpStreamLink) link = NULL;
 
   if (slm)
@@ -2109,8 +2109,8 @@ static int
 stream_link_manager_remove_link (lua_State *L)
 {
   WpStreamLink *link = wplua_checkobject (L, 1, WP_TYPE_STREAM_LINK);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   if (slm)
     wp_stream_link_manager_remove_link (slm, link);
   return 0;
@@ -2120,8 +2120,8 @@ static int
 stream_link_manager_unlink (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   lua_pushboolean (L, slm && wp_stream_link_manager_unlink (slm, stream));
   return 1;
 }
@@ -2130,8 +2130,8 @@ static int
 stream_link_manager_get_peers_count (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   if (slm)
     lua_pushinteger (L, wp_stream_link_manager_get_peers_count (slm, stream));
   else
@@ -2143,8 +2143,8 @@ static int
 stream_link_manager_iterate_peers (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   g_autoptr (WpIterator) it = NULL;
 
   if (slm)
@@ -2157,8 +2157,8 @@ static int
 stream_link_manager_iterate_links (lua_State *L)
 {
   WpStream *stream = wplua_checkobject (L, 1, WP_TYPE_STREAM);
-  g_autoptr (WpStreamLinkManager) slm = wp_stream_link_manager_find (
-      get_wp_core (L));
+  g_autoptr (WpStreamLinkManager) slm = WP_STREAM_LINK_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-link-manager"));
   g_autoptr (WpIterator) it = NULL;
 
   if (slm)
@@ -3130,7 +3130,8 @@ static int
 settings_get (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s) {
     WpSpaJson *j = wp_settings_get (s, setting);
     if (j)
@@ -3146,7 +3147,8 @@ static int
 settings_get_boolean (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   gboolean val = FALSE;
 
   if (s) {
@@ -3163,7 +3165,8 @@ static int
 settings_get_int (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   gint val = 0;
 
   if (s) {
@@ -3180,7 +3183,8 @@ static int
 settings_get_float (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   float val = 0.0;
 
   if (s) {
@@ -3197,7 +3201,8 @@ static int
 settings_get_string (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
 
   if (s) {
     g_autoptr (WpSpaJson) j = wp_settings_get (s, setting);
@@ -3218,7 +3223,8 @@ static int
 settings_get_array (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   g_autoptr (WpSpaJson) val = NULL;
 
   if (s) {
@@ -3238,7 +3244,8 @@ static int
 settings_get_object (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   g_autoptr (WpSpaJson) val = NULL;
 
   if (s) {
@@ -3258,7 +3265,8 @@ static int
 settings_get_saved (lua_State *L)
 {
   const char *setting = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s) {
     WpSpaJson *j = wp_settings_get_saved (s, setting);
     if (j)
@@ -3275,7 +3283,8 @@ settings_set (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
   WpSpaJson *val = wplua_checkboxed (L, 2, WP_TYPE_SPA_JSON);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s) {
     lua_pushboolean (L, wp_settings_set (s, key, val));
   } else {
@@ -3288,7 +3297,8 @@ static int
 settings_reset (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s) {
     lua_pushboolean (L, wp_settings_reset (s, key));
   } else {
@@ -3301,7 +3311,8 @@ static int
 settings_save (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s) {
     lua_pushboolean (L, wp_settings_save (s, key));
   } else {
@@ -3314,7 +3325,8 @@ static int
 settings_delete (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s) {
     lua_pushboolean (L, wp_settings_delete (s, key));
   } else {
@@ -3326,7 +3338,8 @@ settings_delete (lua_State *L)
 static int
 settings_reset_all (lua_State *L)
 {
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s)
     wp_settings_reset_all (s);
   return 0;
@@ -3335,7 +3348,8 @@ settings_reset_all (lua_State *L)
 static int
 settings_save_all (lua_State *L)
 {
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s)
     wp_settings_save_all (s);
   return 0;
@@ -3344,7 +3358,8 @@ settings_save_all (lua_State *L)
 static int
 settings_delete_all (lua_State *L)
 {
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s)
     wp_settings_delete_all (s);
   return 0;
@@ -3353,7 +3368,8 @@ settings_delete_all (lua_State *L)
 static int
 settings_iterate (lua_State *L)
 {
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
   WpIterator *it = wp_settings_new_iterator (s);
   return push_settings_wpiterator (L, it);
 }
@@ -3362,7 +3378,8 @@ static int
 settings_subscribe (lua_State *L)
 {
   const gchar *pattern = luaL_checkstring (L, 1);
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
 
   guintptr sub_id = 0;
 
@@ -3380,7 +3397,8 @@ settings_unsubscribe (lua_State *L)
 {
   guintptr sub_id = luaL_checkinteger (L, 1);
   gboolean ret = FALSE;
-  g_autoptr (WpSettings) s = wp_settings_find (get_wp_core (L), NULL);
+  g_autoptr (WpSettings) s = WP_SETTINGS (
+      wp_plugin_find (get_wp_core (L), "settings-instance"));
 
   if (s)
     ret = wp_settings_unsubscribe (s, sub_id);

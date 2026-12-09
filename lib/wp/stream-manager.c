@@ -83,7 +83,7 @@ ensure_media_role (WpStreamManager * self, WpProperties * props)
     return;
 
   core = wp_object_get_core (WP_OBJECT (self));
-  settings = wp_settings_find (core, NULL);
+  settings = WP_SETTINGS (wp_plugin_find (core, "settings-instance"));
   if (!settings)
     return;
 

@@ -9,7 +9,6 @@
 
 #include "private/context.h"
 #include "private/connection.h"
-#include "private/registry.h"
 #include "core.h"
 #include "error.h"
 #include "log.h"
@@ -857,9 +856,9 @@ queue_item_free (QueueItem * item)
  * \struct WpClientContext
  *
  * The client context is a secondary context that runs a `pw_context` on its own
- * `pw_thread_loop`, with its own connection to PipeWire. It is created by the
- * "client-context" built-in plugin, which starts it and registers it on the
- * core, and wp_client_context_find() returns it, or NULL if it does not exist.
+ * `pw_thread_loop`, with its own connection to PipeWire. It is created and
+ * started by the "client-context" built-in plugin, and wp_client_context_find()
+ * returns it, or NULL if it does not exist.
  *
  * When it exists, it hosts every PipeWire object that WirePlumber implements
  * in-process: PipeWire modules loaded with WpImplModule, nodes created with
@@ -1471,45 +1470,22 @@ wp_client_context_class_init (WpClientContextClass * klass)
   context_class->get_pw_loop = wp_client_context_get_pw_loop;
 }
 
-static gboolean
-find_client_context_func (gpointer object, gpointer data)
-{
-  return WP_IS_CLIENT_CONTEXT (object);
-}
-
-/*!
- * \brief Finds the registered client context of the core
- *
- * When it exists, the client context hosts the objects that are implemented in
- * this process: WpImplModule, WpImplNode and WpSpaDevice.
- *
- * \ingroup wpcontext
- * \since 0.6.0
- * \param core the WpCore
- * \returns (transfer full) (nullable): the client context of \a core, or NULL
- *   if the "client-context" component is not loaded
- */
-WpClientContext *
-wp_client_context_find (WpCore * core)
-{
-  GObject *ctx;
-
-  g_return_val_if_fail (WP_IS_CORE (core), NULL);
-
-  ctx = wp_registry_find_object (wp_core_get_registry (core),
-      (GEqualFunc) find_client_context_func, NULL);
-  return ctx ? WP_CLIENT_CONTEXT (ctx) : NULL;
-}
-
 /* WpClientContextProvider */
 
-/* Owns the WpClientContext, which is also registered on the core so that
-   wp_client_context_find() can return it */
+/* The "client-context" built-in plugin, which creates and starts the
+   WpClientContext of the core and exposes it in its "client-context"
+   property */
+
 struct _WpClientContextProvider
 {
   WpPlugin parent;
 
   WpClientContext *ctx;
+};
+
+enum {
+  PROVIDER_PROP_0,
+  PROVIDER_PROP_CLIENT_CONTEXT,
 };
 
 G_DEFINE_TYPE (WpClientContextProvider, wp_client_context_provider,
@@ -1518,6 +1494,22 @@ G_DEFINE_TYPE (WpClientContextProvider, wp_client_context_provider,
 static void
 wp_client_context_provider_init (WpClientContextProvider * self)
 {
+}
+
+static void
+wp_client_context_provider_get_property (GObject * object, guint property_id,
+    GValue * value, GParamSpec * pspec)
+{
+  WpClientContextProvider *self = WP_CLIENT_CONTEXT_PROVIDER (object);
+
+  switch (property_id) {
+  case PROVIDER_PROP_CLIENT_CONTEXT:
+    g_value_set_object (value, self->ctx);
+    break;
+  default:
+    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
+    break;
+  }
 }
 
 /* Builds the properties of a client context from those of the main core's
@@ -1596,8 +1588,6 @@ wp_client_context_provider_enable (WpPlugin * plugin,
   }
 
   self->ctx = g_steal_pointer (&ctx);
-  wp_registry_register_object (wp_core_get_registry (core),
-      g_object_ref (self->ctx));
 
   wp_object_update_features (WP_OBJECT (self), WP_PLUGIN_FEATURE_ENABLED, 0);
 }
@@ -1613,8 +1603,42 @@ wp_client_context_provider_disable (WpPlugin * plugin)
 static void
 wp_client_context_provider_class_init (WpClientContextProviderClass * klass)
 {
+  GObjectClass *object_class = (GObjectClass *) klass;
   WpPluginClass *plugin_class = (WpPluginClass *) klass;
+
+  object_class->get_property = wp_client_context_provider_get_property;
 
   plugin_class->enable = wp_client_context_provider_enable;
   plugin_class->disable = wp_client_context_provider_disable;
+
+  g_object_class_install_property (object_class, PROVIDER_PROP_CLIENT_CONTEXT,
+      g_param_spec_object ("client-context", "client-context",
+          "The client context, or NULL if not enabled", WP_TYPE_CLIENT_CONTEXT,
+          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS));
+}
+
+/*!
+ * \brief Finds the client context of the core
+ *
+ * When it exists, the client context hosts the objects that are implemented in
+ * this process: WpImplModule, WpImplNode and WpSpaDevice.
+ *
+ * \ingroup wpcontext
+ * \since 0.6.0
+ * \param core the WpCore
+ * \returns (transfer full) (nullable): the client context of \a core, or NULL
+ *   if the "client-context" plugin is not loaded
+ */
+WpClientContext *
+wp_client_context_find (WpCore * core)
+{
+  g_autoptr (WpPlugin) c = NULL;
+  WpClientContext *ctx = NULL;
+
+  g_return_val_if_fail (WP_IS_CORE (core), NULL);
+
+  c = wp_plugin_find (core, "client-context");
+  if (WP_IS_CLIENT_CONTEXT_PROVIDER (c))
+    ctx = WP_CLIENT_CONTEXT_PROVIDER (c)->ctx;
+  return ctx ? g_object_ref (ctx) : NULL;
 }

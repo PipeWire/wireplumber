@@ -455,7 +455,8 @@ print_stream_links (WpCtl *self, const gchar *indent, WpStream *stream)
   g_auto (GValue) val = G_VALUE_INIT;
   g_autoptr (GEnumClass) klass = g_type_class_ref (WP_TYPE_LINK_STATE);
 
-  slm = wp_stream_link_manager_find (self->core);
+  slm = WP_STREAM_LINK_MANAGER (wp_plugin_find (self->core,
+      "stream-link-manager"));
   if (!slm)
     return;
 
@@ -2761,7 +2762,7 @@ settings_run (WpCtl * self)
   gboolean save_flag = cmdline.settings.save;
   gboolean reset_flag = cmdline.settings.reset;
 
-  s = wp_settings_find (self->core, NULL);
+  s = WP_SETTINGS (wp_plugin_find (self->core, "settings-instance"));
   if (!s) {
     fprintf (stderr, "Could not find the settings instance\n");
     goto out;

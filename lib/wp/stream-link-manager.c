@@ -387,33 +387,6 @@ wp_stream_link_manager_class_init (WpStreamLinkManagerClass * klass)
   plugin_class->disable = wp_stream_link_manager_disable;
 }
 
-static gboolean
-find_stream_link_manager_func (gpointer g_object, gpointer data)
-{
-  return WP_IS_STREAM_LINK_MANAGER (g_object);
-}
-
-/*!
- * \brief Finds the registered WpStreamLinkManager object
- *
- * \ingroup wpstreamlinkmanager
- * \since 0.6.0
- * \param core the WpCore
- * \returns (transfer full) (nullable): the WpStreamLinkManager object, or NULL
- *    if not found.
- */
-WpStreamLinkManager *
-wp_stream_link_manager_find (WpCore * core)
-{
-  GObject *slm;
-
-  g_return_val_if_fail (WP_IS_CORE (core), NULL);
-
-  slm = wp_registry_find_object (wp_core_get_registry (core),
-      (GEqualFunc) find_stream_link_manager_func, NULL);
-  return slm ? WP_STREAM_LINK_MANAGER (slm) : NULL;
-}
-
 /*!
  * \brief Finds the WpStreamLink for the given output and input streams.
  *

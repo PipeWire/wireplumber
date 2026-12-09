@@ -2662,7 +2662,7 @@ wp_audio_stream_resolve_ports_config (WpAudioStream * self, WpCore * core,
   *encoded_only = FALSE;
 
   /* Use settings values if any */
-  settings = wp_settings_find (core, NULL);
+  settings = WP_SETTINGS (wp_plugin_find (core, "settings-instance"));
   if (settings) {
     g_autoptr (WpSpaJson) val = NULL;
     val = wp_settings_get (settings, "stream.features.audio.monitor-ports");

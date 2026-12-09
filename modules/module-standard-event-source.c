@@ -491,7 +491,7 @@ wp_standard_event_source_enable (WpPlugin * plugin, WpTransition * transition)
   wp_event_dispatcher_register_hook (dispatcher, self->rescan_done_hook);
 
   /* push an event when a setting changes */
-  self->settings = wp_settings_find (core, NULL);
+  self->settings = WP_SETTINGS (wp_plugin_find (core, "settings-instance"));
   if (self->settings && wp_object_test_active_features (
           WP_OBJECT (self->settings), WP_PLUGIN_FEATURE_ENABLED))
     self->settings_sub_id = wp_settings_subscribe (self->settings, "*",

@@ -178,17 +178,11 @@ test_basic (TestSettingsFixture *self, gconstpointer data)
 {
   /* Find */
   {
-    g_autoptr (WpSettings) s1 =
-        wp_settings_find (self->base.core, NULL);
-    g_autoptr (WpSettings) s2 =
-        wp_settings_find (self->base.core, "sm-settings");
-    g_autoptr (WpSettings) s3 =
-        wp_settings_find (self->base.core, "blah-blah");
+    g_autoptr (WpSettings) s1 = WP_SETTINGS (
+        wp_plugin_find (self->base.core, "settings-instance"));
 
     g_assert_true (self->settings == s1);
-    g_assert_true (s1 == s2);
-    g_assert_false (s1 == s3);
-    g_assert_null (s3);
+    g_assert_cmpstr (wp_settings_get_metadata_name (s1), ==, "sm-settings");
   }
 
   /* Iterator */
