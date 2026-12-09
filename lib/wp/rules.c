@@ -29,7 +29,7 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-rules")
  * \gproperties
  *
  * \gproperty{core, WpCore *, G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY,
- *   The core, used to look up the associated globals}
+ *   The core\, used to look up the associated globals}
  */
 
 typedef struct {
