@@ -175,7 +175,7 @@ Example:
    one here may confuse some clients.
 
 ASHA output identity and saved settings
---------------------------------------
+---------------------------------------
 
 When PipeWire exposes an ASHA set as ``api.bluez5.set = /asha/<HiSyncId>``,
 the public output is named ``bluez_output.asha_<HiSyncId>``. Its name and
