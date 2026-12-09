@@ -933,10 +933,6 @@ static const struct {
 } builtin_components[] = {
   { "ensure-no-media-session", ensure_no_media_session },
   { "client-context", load_client_context },
-  /* "export-core" used to make a second connection to PipeWire on the main
-     loop; it is superseded by the client context, which does that and more.
-     Kept as an alias so that older configuration files keep working. */
-  { "export-core", load_client_context },
   { "settings-instance", load_settings_instance },
   { "stream-manager", load_stream_manager },
   { "stream-link-manager", load_stream_link_manager },
