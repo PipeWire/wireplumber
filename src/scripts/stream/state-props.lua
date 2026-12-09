@@ -15,12 +15,14 @@ cutils = require ("common-utils")
 
 log = Log.open_topic ("s-stream")
 
+-- finish activation once the state is loaded
+Script.async_activation = true
+
 config = {}
 config.rules = cutils.load_rules_from_section ("stream.rules")
 
--- the state storage
-state = nil
-state_table = nil
+-- the state meta storage
+state_meta = StateMetadata ("stream-props")
 
 -- Support for the "System Sounds" volume control in pavucontrol
 rs_metadata = nil
@@ -357,7 +359,7 @@ function buildDefaultChannelVolumes (stream, stream_props)
 end
 
 function getStoredStreamProps (key)
-  local value = state_table [key]
+  local value = state_meta:get (key)
   if not value then
     return nil
   end
@@ -376,8 +378,7 @@ function saveStreamProps (key, p)
   p.channelMap = p.channelMap and Json.Array (p.channelMap)
   p.channelVolumes = p.channelVolumes and Json.Array (p.channelVolumes)
 
-  state_table [key] = Json.Object (p):to_string ()
-  state:save_after_timeout (state_table)
+  state_meta:set (key, Json.Object (p):to_string ())
 end
 
 function formKey (stream, properties)
@@ -416,26 +417,22 @@ function formKey (stream, properties)
 end
 
 function toggleState (enable)
-  if enable and not state then
-    state = State ("stream-props")
-    state_table = state:load ()
-
+  if enable then
     restore_stream_props_hook:register ()
     store_stream_props_hook:register ()
     route_settings_metadata_changed_hook:register ()
 
-    rs_metadata = ImplMetadata ("route-settings")
-    rs_metadata:activate (Features.ALL, function (m, e)
-      if e then
-        log:warning ("failed to activate route-settings metadata: " .. tostring (e))
-      else
-        populateMetadata (m)
-      end
-    end)
-
-  elseif not enable and state then
-    state = nil
-    state_table = nil
+    if not rs_metadata then
+      rs_metadata = ImplMetadata ("route-settings")
+      rs_metadata:activate (Features.ALL, function (m, e)
+        if e then
+          log:warning ("failed to activate route-settings metadata: " .. tostring (e))
+        else
+          populateMetadata (m)
+        end
+      end)
+    end
+  else
     restore_stream_props_hook:remove ()
     store_stream_props_hook:remove ()
     route_settings_metadata_changed_hook:remove ()
@@ -443,7 +440,26 @@ function toggleState (enable)
   end
 end
 
-Settings.subscribe ("stream.restore-props", function ()
+toggle_state_on_setting_changed_hook = SimpleEventHook {
+  name = "stream/toggle-state-props-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "stream.restore-props" },
+    },
+  },
+  execute = function (event)
+    toggleState (Settings.get_boolean ("stream.restore-props"))
+  end
+}
+
+state_meta:activate (Features.ALL, function (_, e)
+  if e then
+    log:warning ("failed to activate state metadata: " .. e)
+  end
+
+  toggle_state_on_setting_changed_hook:register ()
   toggleState (Settings.get_boolean ("stream.restore-props"))
+
+  Script:finish_activation ()
 end)
-toggleState (Settings.get_boolean ("stream.restore-props"))
