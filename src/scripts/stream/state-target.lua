@@ -16,12 +16,14 @@ cutils = require ("common-utils")
 
 log = Log.open_topic ("s-stream")
 
+-- finish activation once the state is loaded
+Script.async_activation = true
+
 config = {}
 config.rules = cutils.load_rules_from_section ("stream.rules")
 
--- the state storage
-state = nil
-state_table = nil
+-- the state meta storage
+state_meta = StateMetadata ("stream-target")
 
 -- Returns the target object and the optional target port group of a
 -- "target.stream" JSON value, or nil if the target object is missing
@@ -214,7 +216,7 @@ store_stream_target_hook = SimpleEventHook {
 }
 
 function getStoredStreamTarget (key)
-  local value = state_table [key]
+  local value = state_meta:get (key)
   if not value then
     return nil
   end
@@ -228,8 +230,7 @@ function getStoredStreamTarget (key)
 end
 
 function saveStreamTarget (key, p)
-  state_table [key] = p and Json.Object (p):to_string ()
-  state:save_after_timeout (state_table)
+  state_meta:set (key, p and Json.Object (p):to_string ())
 end
 
 function formKey (stream, properties)
@@ -267,20 +268,35 @@ function formKey (stream, properties)
 end
 
 function toggleState (enable)
-  if enable and not state then
-    state = State ("stream-target")
-    state_table = state:load ()
+  if enable then
     restore_stream_target_hook:register ()
     store_stream_target_hook:register ()
-  elseif not enable and state then
-    state = nil
-    state_table = nil
+  else
     restore_stream_target_hook:remove ()
     store_stream_target_hook:remove ()
   end
 end
 
-Settings.subscribe ("stream.restore-target", function ()
+toggle_state_on_setting_changed_hook = SimpleEventHook {
+  name = "stream/toggle-state-target-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "stream.restore-target" },
+    },
+  },
+  execute = function (event)
+    toggleState (Settings.get_boolean ("stream.restore-target"))
+  end
+}
+
+state_meta:activate (Features.ALL, function (_, e)
+  if e then
+    log:warning ("failed to activate state metadata: " .. e)
+  end
+
+  toggle_state_on_setting_changed_hook:register ()
   toggleState (Settings.get_boolean ("stream.restore-target"))
+
+  Script:finish_activation ()
 end)
-toggleState (Settings.get_boolean ("stream.restore-target"))
