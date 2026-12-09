@@ -26,7 +26,6 @@ struct _WpDot
   GMainLoop *loop;
   WpCore *core;
   WpObjectManager *om;
-  guint pending_plugins;
   gint exit_code;
   gchar *output_file;
   gboolean show_pipewire_object_properties;
@@ -629,50 +628,36 @@ on_om_installed (WpObjectManager *om, GAsyncResult *res, WpDot *dot)
 }
 
 static void
-on_singleton_activated (WpObject *o, GAsyncResult *res, WpDot *dot)
+on_stream_link_manager_loaded (WpCore * core, GAsyncResult * res, WpDot * dot)
 {
   g_autoptr (GError) error = NULL;
 
-  if (!wp_object_activate_finish (o, res, &error)) {
+  if (!wp_core_load_component_finish (core, res, &error)) {
     fprintf (stderr, "%s\n", error->message);
     dot->exit_code = 1;
     g_main_loop_quit (dot->loop);
     return;
   }
 
-  wp_registry_register_object (wp_core_get_registry (dot->core),
-      g_object_ref (o));
-
-  if (--dot->pending_plugins == 0)
-    wp_object_activate (WP_OBJECT (dot->om),
-        WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
-        (GAsyncReadyCallback) on_om_installed, dot);
+  wp_object_activate (WP_OBJECT (dot->om),
+      WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
+      (GAsyncReadyCallback) on_om_installed, dot);
 }
 
 static void
-on_stream_manager_activated (WpObject *o, GAsyncResult *res, WpDot *dot)
+on_stream_manager_loaded (WpCore * core, GAsyncResult * res, WpDot * dot)
 {
   g_autoptr (GError) error = NULL;
-  g_autoptr (WpStreamLinkManager) stream_link_manager = NULL;
 
-  if (!wp_object_activate_finish (o, res, &error)) {
+  if (!wp_core_load_component_finish (core, res, &error)) {
     fprintf (stderr, "%s\n", error->message);
     dot->exit_code = 1;
     g_main_loop_quit (dot->loop);
     return;
   }
 
-  wp_registry_register_object (wp_core_get_registry (dot->core),
-      g_object_ref (o));
-
-  --dot->pending_plugins;
-
-  stream_link_manager = wp_stream_link_manager_new (dot->core);
-  wp_object_activate (WP_OBJECT (stream_link_manager),
-      WP_OBJECT_FEATURES_ALL,
-      NULL,
-      (GAsyncReadyCallback)on_singleton_activated,
-      dot);
+  wp_core_load_component (core, "stream-link-manager", "built-in", NULL, NULL,
+      NULL, (GAsyncReadyCallback) on_stream_link_manager_loaded, dot);
 }
 
 static void
@@ -692,7 +677,6 @@ main (gint argc, gchar **argv)
 {
   g_auto (WpDot) dot = {0};
   g_autoptr (GError) error = NULL;
-  g_autoptr (WpStreamManager) stream_manager = NULL;
   GOptionGroup *group = NULL;
 
   setlocale (LC_ALL, "");
@@ -730,14 +714,8 @@ main (gint argc, gchar **argv)
     return 1;
   }
 
-  dot.pending_plugins = 2;
-
-  stream_manager = wp_stream_manager_new (dot.core);
-  wp_object_activate (WP_OBJECT (stream_manager),
-      WP_OBJECT_FEATURES_ALL,
-      NULL,
-      (GAsyncReadyCallback)on_stream_manager_activated,
-      &dot);
+  wp_core_load_component (dot.core, "stream-manager", "built-in", NULL, NULL,
+      NULL, (GAsyncReadyCallback) on_stream_manager_loaded, &dot);
 
   wp_object_activate (WP_OBJECT (dot.core), WP_CORE_FEATURE_CONNECTED, NULL,
       (GAsyncReadyCallback) on_core_activated, &dot);

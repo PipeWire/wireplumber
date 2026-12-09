@@ -413,18 +413,13 @@ typedef struct
   gchar *pattern;
 } Callback;
 
-enum {
-  PROP_0,
-  PROP_METADATA_NAME,
-  PROP_PROPERTIES,
-  PROP_WAIT_FOR_METADATA,
-};
-
 G_DEFINE_TYPE (WpSettings, wp_settings, WP_TYPE_PLUGIN)
 
 static void
 wp_settings_init (WpSettings * self)
 {
+  self->wait_for_metadata = TRUE;
+
   g_weak_ref_init (&self->metadata, NULL);
   g_weak_ref_init (&self->metadata_schema, NULL);
   g_weak_ref_init (&self->metadata_persistent, NULL);
@@ -438,45 +433,28 @@ wp_settings_init (WpSettings * self)
 }
 
 static void
-wp_settings_set_property (GObject * object, guint property_id,
-    const GValue * value, GParamSpec * pspec)
+wp_settings_constructed (GObject * object)
 {
   WpSettings *self = WP_SETTINGS (object);
+  WpSpaJson *args = wp_plugin_get_arguments (WP_PLUGIN (self));
 
-  switch (property_id) {
-  case PROP_METADATA_NAME:
-    self->metadata_name = g_value_dup_string (value);
-    self->metadata_schema_name = g_strdup_printf (
-        WP_SETTINGS_SCHEMA_METADATA_NAME_PREFIX "%s", self->metadata_name);
-    self->metadata_persistent_name = g_strdup_printf (
-        WP_SETTINGS_PERSISTENT_METADATA_NAME_PREFIX "%s", self->metadata_name);
-    break;
-  case PROP_WAIT_FOR_METADATA:
-    self->wait_for_metadata = g_value_get_boolean (value);
-    break;
-  default:
-    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
-    break;
+  if (args) {
+    g_autofree gchar *metadata_name = NULL;
+    if (wp_spa_json_object_get (args, "metadata.name", "s", &metadata_name,
+            NULL))
+      self->metadata_name = g_steal_pointer (&metadata_name);
+    wp_spa_json_object_get (args, "wait-for-metadata", "b",
+        &self->wait_for_metadata, NULL);
   }
-}
 
-static void
-wp_settings_get_property (GObject * object, guint property_id,
-    GValue * value, GParamSpec * pspec)
-{
-  WpSettings *self = WP_SETTINGS (object);
+  if (!self->metadata_name)
+    self->metadata_name = g_strdup ("sm-settings");
+  self->metadata_schema_name = g_strdup_printf (
+      WP_SETTINGS_SCHEMA_METADATA_NAME_PREFIX "%s", self->metadata_name);
+  self->metadata_persistent_name = g_strdup_printf (
+      WP_SETTINGS_PERSISTENT_METADATA_NAME_PREFIX "%s", self->metadata_name);
 
-  switch (property_id) {
-  case PROP_METADATA_NAME:
-    g_value_set_string (value, self->metadata_name);
-    break;
-  case PROP_WAIT_FOR_METADATA:
-    g_value_set_boolean (value, self->wait_for_metadata);
-    break;
-  default:
-    G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
-    break;
-  }
+  G_OBJECT_CLASS (wp_settings_parent_class)->constructed (object);
 }
 
 static void
@@ -772,47 +750,12 @@ wp_settings_class_init (WpSettingsClass * klass)
   GObjectClass * object_class = (GObjectClass *) klass;
   WpPluginClass * plugin_class = (WpPluginClass *) klass;
 
+  object_class->constructed = wp_settings_constructed;
   object_class->dispose = wp_settings_dispose;
   object_class->finalize = wp_settings_finalize;
-  object_class->set_property = wp_settings_set_property;
-  object_class->get_property = wp_settings_get_property;
 
   plugin_class->enable = wp_settings_enable;
   plugin_class->disable = wp_settings_disable;
-
-  g_object_class_install_property (object_class, PROP_METADATA_NAME,
-      g_param_spec_string ("metadata-name", "metadata-name",
-          "The metadata object to look after", NULL,
-          G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS));
-
-  g_object_class_install_property (object_class, PROP_WAIT_FOR_METADATA,
-      g_param_spec_boolean ("wait-for-metadata", "wait-for-metadata",
-          "Whether to wait for the metadata objects if they do not exist, "
-          "instead of failing the activation", TRUE,
-          G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS));
-}
-
-/*!
- * \brief Creates a new WpSettings object
- *
- * \ingroup wpsettings
- * \param core the WpCore
- * \param metadata_name (nullable): the name of the metadata object to
- *    associate with the settings object; NULL means the default "sm-settings"
- * \param wait_for_metadata whether the activation waits for the metadata
- *    objects if they do not exist, instead of failing
- * \returns (transfer full): a new WpSettings object
- */
-WpSettings *
-wp_settings_new (WpCore * core, const gchar * metadata_name,
-    gboolean wait_for_metadata)
-{
-  return g_object_new (WP_TYPE_SETTINGS,
-      "core", core,
-      "name", "settings-instance",
-      "metadata-name", metadata_name ? metadata_name : "sm-settings",
-      "wait-for-metadata", wait_for_metadata,
-      NULL);
 }
 
 static gboolean
@@ -847,6 +790,22 @@ wp_settings_find (WpCore * core, const gchar * metadata_name)
   GObject *s = wp_registry_find_object (wp_core_get_registry (core),
       (GEqualFunc) find_settings_func, metadata_name);
   return s ? WP_SETTINGS (s) : NULL;
+}
+
+/*!
+ * \brief Gets the name of the metadata object that holds the settings
+ *
+ * \ingroup wpsettings
+ * \since 0.6.0
+ * \param self the settings object
+ * \returns the metadata name, "sm-settings" unless set in the arguments
+ */
+const gchar *
+wp_settings_get_metadata_name (WpSettings * self)
+{
+  g_return_val_if_fail (WP_IS_SETTINGS (self), NULL);
+
+  return self->metadata_name;
 }
 
 /*!

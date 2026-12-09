@@ -25,9 +25,6 @@ G_DECLARE_FINAL_TYPE (WpStreamLinkManager, wp_stream_link_manager, WP,
     STREAM_LINK_MANAGER, WpPlugin)
 
 WP_API
-WpStreamLinkManager * wp_stream_link_manager_new (WpCore *core);
-
-WP_API
 WpStreamLinkManager * wp_stream_link_manager_find (WpCore * core);
 
 WP_API

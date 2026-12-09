@@ -179,7 +179,6 @@ test_permission_manager_stream (TestFixture * f, gconstpointer data)
 {
   g_autoptr (WpNode) camera = NULL;
   g_autoptr (WpNode) other = NULL;
-  g_autoptr (WpStreamManager) sm = NULL;
   g_autoptr (WpPermissionManager) pm = NULL;
   guint32 camera_id, camera_port_id, other_id, other_port_id;
 
@@ -205,8 +204,8 @@ test_permission_manager_stream (TestFixture * f, gconstpointer data)
   other_port_id = get_node_port_id (f, other_id);
 
   /* create the streams of both nodes */
-  sm = wp_stream_manager_new (f->base.core);
-  test_object_activate (&f->base, WP_OBJECT (sm), WP_OBJECT_FEATURES_ALL);
+  g_assert_true (test_core_load_component (&f->base, "stream-manager",
+      "built-in", NULL, NULL));
 
   /* hide everything, like the camera portal does */
   wp_client_update_permissions (f->client, 2,
@@ -247,7 +246,6 @@ static void
 check_owner_rules (TestFixture * f, gboolean owner)
 {
   g_autoptr (WpNode) node = NULL;
-  g_autoptr (WpStreamManager) sm = NULL;
   g_autoptr (WpPermissionManager) pm = NULL;
   g_autofree gchar *rules = NULL;
   guint32 node_id, port_id, owner_id;
@@ -275,8 +273,8 @@ check_owner_rules (TestFixture * f, gboolean owner)
       wp_core_get_connection (f->base.core)) :
       wp_proxy_get_bound_id (WP_PROXY (f->client));
 
-  sm = wp_stream_manager_new (f->base.core);
-  test_object_activate (&f->base, WP_OBJECT (sm), WP_OBJECT_FEATURES_ALL);
+  g_assert_true (test_core_load_component (&f->base, "stream-manager",
+      "built-in", NULL, NULL));
 
   wp_client_update_permissions (f->client, 2,
       PW_ID_ANY, 0, PW_ID_CORE, PW_PERM_ALL);

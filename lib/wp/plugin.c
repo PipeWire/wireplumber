@@ -6,9 +6,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "plugin.h"
-#include "core.h"
-#include "log.h"
+#include "wp.h"
+#include "private/plugin.h"
+#include "private/context.h"
+#include "private/registry.h"
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-plugin")
 
@@ -37,18 +38,26 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-plugin")
  *
  * \gproperty{name, gchar *, G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY,
  *   The name of this plugin}
+ *
+ * \gproperty{arguments, WpSpaJson *, G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY,
+ *   The arguments of this plugin}
  */
 
 enum {
   PROP_0,
   PROP_NAME,
+  PROP_ARGUMENTS,
 };
 
 typedef struct _WpPluginPrivate WpPluginPrivate;
 struct _WpPluginPrivate
 {
   GQuark name_quark;
+  WpSpaJson *arguments;
 };
+
+/* key: factory name, value: GType */
+static GHashTable *plugin_factories = NULL;
 
 G_DEFINE_ABSTRACT_TYPE_WITH_PRIVATE (WpPlugin, wp_plugin, WP_TYPE_OBJECT)
 
@@ -68,6 +77,9 @@ wp_plugin_set_property (GObject * object, guint property_id,
   case PROP_NAME:
     priv->name_quark = g_quark_from_string (g_value_get_string (value));
     break;
+  case PROP_ARGUMENTS:
+    priv->arguments = g_value_dup_boxed (value);
+    break;
   default:
     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
     break;
@@ -84,6 +96,9 @@ wp_plugin_get_property (GObject * object, guint property_id,
   switch (property_id) {
   case PROP_NAME:
     g_value_set_string (value, g_quark_to_string (priv->name_quark));
+    break;
+  case PROP_ARGUMENTS:
+    g_value_set_boxed (value, priv->arguments);
     break;
   default:
     G_OBJECT_WARN_INVALID_PROPERTY_ID (object, property_id, pspec);
@@ -147,11 +162,22 @@ wp_plugin_deactivate (WpObject * object, WpObjectFeatures features)
 }
 
 static void
+wp_plugin_finalize (GObject * object)
+{
+  WpPluginPrivate *priv = wp_plugin_get_instance_private (WP_PLUGIN (object));
+
+  g_clear_pointer (&priv->arguments, wp_spa_json_unref);
+
+  G_OBJECT_CLASS (wp_plugin_parent_class)->finalize (object);
+}
+
+static void
 wp_plugin_class_init (WpPluginClass * klass)
 {
   GObjectClass * object_class = (GObjectClass *) klass;
   WpObjectClass * wpobject_class = (WpObjectClass *) klass;
 
+  object_class->finalize = wp_plugin_finalize;
   object_class->set_property = wp_plugin_set_property;
   object_class->get_property = wp_plugin_get_property;
 
@@ -163,6 +189,11 @@ wp_plugin_class_init (WpPluginClass * klass)
   g_object_class_install_property (object_class, PROP_NAME,
       g_param_spec_string ("name", "name",
           "The name of this plugin", NULL,
+          G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS));
+
+  g_object_class_install_property (object_class, PROP_ARGUMENTS,
+      g_param_spec_boxed ("arguments", "arguments",
+          "The arguments of this plugin", WP_TYPE_SPA_JSON,
           G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS));
 }
 
@@ -213,6 +244,72 @@ wp_plugin_get_name (WpPlugin * self)
   return g_quark_to_string (priv->name_quark);
 }
 
+/*!
+ * \brief Retrieves the arguments of a plugin.
+ *
+ * \ingroup wpplugin
+ * \since 0.6.0
+ * \param self the plugin
+ * \returns (transfer none) (nullable): the arguments of this plugin
+ */
+WpSpaJson *
+wp_plugin_get_arguments (WpPlugin * self)
+{
+  g_return_val_if_fail (WP_IS_PLUGIN (self), NULL);
+
+  WpPluginPrivate *priv = wp_plugin_get_instance_private (self);
+  return priv->arguments;
+}
+
+/* Registers a plugin factory, which wp_plugin_builtin_factory_make() uses to
+   create plugins of type named factory_name; returns FALSE if a factory with
+   the same name is already registered */
+static gboolean
+wp_plugin_builtin_factory_register (const gchar * factory_name, GType type)
+{
+  g_return_val_if_fail (factory_name, FALSE);
+  g_return_val_if_fail (g_type_is_a (type, WP_TYPE_PLUGIN), FALSE);
+
+  if (!plugin_factories)
+    plugin_factories = g_hash_table_new_full (g_str_hash, g_str_equal,
+        g_free, NULL);
+
+  if (g_hash_table_contains (plugin_factories, factory_name)) {
+    wp_warning ("plugin factory '%s' is already registered", factory_name);
+    return FALSE;
+  }
+
+  g_hash_table_insert (plugin_factories, g_strdup (factory_name),
+      GSIZE_TO_POINTER (type));
+  return TRUE;
+}
+
+/* Creates a plugin named after its factory; (transfer full) (nullable) */
+WpPlugin *
+wp_plugin_builtin_factory_make (WpCore * core, const gchar * factory_name,
+    WpSpaJson * args, GError ** error)
+{
+  GType type = G_TYPE_INVALID;
+
+  g_return_val_if_fail (WP_IS_CORE (core), NULL);
+  g_return_val_if_fail (factory_name, NULL);
+
+  if (plugin_factories)
+    type = GPOINTER_TO_SIZE (g_hash_table_lookup (plugin_factories,
+        factory_name));
+  if (type == G_TYPE_INVALID) {
+    g_set_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "no plugin factory named '%s'", factory_name);
+    return NULL;
+  }
+
+  return g_object_new (type,
+      "core", core,
+      "name", factory_name,
+      "arguments", args,
+      NULL);
+}
+
 /**
  * \var _WpPluginClass::enable
  *
@@ -235,3 +332,98 @@ wp_plugin_get_name (WpPlugin * self)
  *
  * \param self the plugin
  */
+
+/* WpEnsureNoMediaSession */
+
+/* Fails its activation if pipewire-media-session is running */
+
+#define WP_TYPE_ENSURE_NO_MEDIA_SESSION (wp_ensure_no_media_session_get_type ())
+G_DECLARE_FINAL_TYPE (WpEnsureNoMediaSession, wp_ensure_no_media_session,
+    WP, ENSURE_NO_MEDIA_SESSION, WpPlugin)
+
+struct _WpEnsureNoMediaSession
+{
+  WpPlugin parent;
+
+  WpObjectManager *om;
+};
+
+G_DEFINE_TYPE (WpEnsureNoMediaSession, wp_ensure_no_media_session,
+    WP_TYPE_PLUGIN)
+
+static void
+wp_ensure_no_media_session_init (WpEnsureNoMediaSession * self)
+{
+}
+
+static void
+on_om_installed (WpObjectManager * om, GAsyncResult * res, gpointer d)
+{
+  g_autoptr (WpTransition) transition = WP_TRANSITION (d);
+  WpEnsureNoMediaSession *self = wp_transition_get_source_object (transition);
+  g_autoptr (GError) error = NULL;
+  guint n_objects;
+
+  /* ignore an object manager that was dropped while installing */
+  if (om != self->om)
+    return;
+
+  if (!wp_object_activate_finish (WP_OBJECT (om), res, &error)) {
+    g_clear_object (&self->om);
+    wp_transition_return_error (transition, g_steal_pointer (&error));
+    return;
+  }
+
+  n_objects = wp_object_manager_get_n_objects (om);
+  g_clear_object (&self->om);
+
+  if (n_objects > 0) {
+    wp_transition_return_error (transition, g_error_new (
+        WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
+        "pipewire-media-session appears to be running; "
+        "please stop it before starting wireplumber"));
+    return;
+  }
+
+  wp_object_update_features (WP_OBJECT (self), WP_PLUGIN_FEATURE_ENABLED, 0);
+}
+
+static void
+wp_ensure_no_media_session_enable (WpPlugin * plugin, WpTransition * transition)
+{
+  WpEnsureNoMediaSession *self = WP_ENSURE_NO_MEDIA_SESSION (plugin);
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
+
+  wp_info_object (core, "checking if pipewire-media-session is running...");
+
+  g_clear_object (&self->om);
+  self->om = wp_object_manager_new (core);
+  wp_object_manager_add_interest (self->om, WP_TYPE_CLIENT,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY,
+      "application.name", "=s", "pipewire-media-session", NULL);
+  wp_object_activate (WP_OBJECT (self->om),
+      WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
+      (GAsyncReadyCallback) on_om_installed, g_object_ref (transition));
+}
+
+static void
+wp_ensure_no_media_session_class_init (WpEnsureNoMediaSessionClass * klass)
+{
+  WpPluginClass *plugin_class = (WpPluginClass *) klass;
+
+  plugin_class->enable = wp_ensure_no_media_session_enable;
+}
+
+/* Registers the built-in plugin factories */
+void
+wp_plugin_register_builtin_factories (void)
+{
+  wp_plugin_builtin_factory_register ("ensure-no-media-session",
+      WP_TYPE_ENSURE_NO_MEDIA_SESSION);
+  wp_plugin_builtin_factory_register ("client-context",
+      WP_TYPE_CLIENT_CONTEXT_PROVIDER);
+  wp_plugin_builtin_factory_register ("settings-instance", WP_TYPE_SETTINGS);
+  wp_plugin_builtin_factory_register ("stream-manager", WP_TYPE_STREAM_MANAGER);
+  wp_plugin_builtin_factory_register ("stream-link-manager",
+      WP_TYPE_STREAM_LINK_MANAGER);
+}

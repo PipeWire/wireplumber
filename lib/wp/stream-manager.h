@@ -23,9 +23,6 @@ WP_API
 G_DECLARE_FINAL_TYPE (WpStreamManager, wp_stream_manager, WP, STREAM_MANAGER,
     WpPlugin)
 
-WP_API
-WpStreamManager * wp_stream_manager_new (WpCore *core);
-
 G_END_DECLS
 
 #endif

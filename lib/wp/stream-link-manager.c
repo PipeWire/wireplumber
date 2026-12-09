@@ -387,23 +387,6 @@ wp_stream_link_manager_class_init (WpStreamLinkManagerClass * klass)
   plugin_class->disable = wp_stream_link_manager_disable;
 }
 
-/*!
- * \brief Constructs a new stream link manager object
- * \ingroup wpstreamlinkmanager
- * \since 0.6.0
- * \param core the core associated with the stream link manager
- * \returns (transfer full): the new WpStreamLinkManager
- */
-WpStreamLinkManager *
-wp_stream_link_manager_new (WpCore *core)
-{
-  g_return_val_if_fail (core, NULL);
-  return g_object_new (WP_TYPE_STREAM_LINK_MANAGER,
-      "core", core,
-      "name", "stream-link-manager",
-      NULL);
-}
-
 static gboolean
 find_stream_link_manager_func (gpointer g_object, gpointer data)
 {

@@ -96,6 +96,22 @@ test_object_activate (WpBaseTestFixture * f, WpObject * object,
   g_assert_true (ret);
 }
 
+/* loads a component and waits for the result */
+static G_GNUC_UNUSED gboolean
+test_core_load_component (WpBaseTestFixture * f, const gchar * component,
+    const gchar * type, WpSpaJson * args, GError ** error)
+{
+  g_autoptr (GAsyncResult) res = NULL;
+
+  wp_core_load_component (f->core, component, type, args, NULL, NULL,
+      (GAsyncReadyCallback) test_object_activate_done, &res);
+  while (!res && !g_test_failed ())
+    g_main_context_iteration (f->context, TRUE);
+  g_assert_nonnull (res);
+
+  return wp_core_load_component_finish (f->core, res, error);
+}
+
 static void
 wp_base_test_fixture_setup (WpBaseTestFixture * self, WpBaseTestFlags flags)
 {

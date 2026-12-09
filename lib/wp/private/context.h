@@ -9,6 +9,7 @@
 #define __WIREPLUMBER_PRIVATE_CONTEXT_H__
 
 #include "../context.h"
+#include "../plugin.h"
 
 G_BEGIN_DECLS
 
@@ -49,6 +50,12 @@ gboolean wp_client_context_run_in_thread_finish (WpClientContext * self,
 
 void wp_client_context_queue_in_main (WpClientContext * self,
     WpClientContextFunc callback, gpointer data, GDestroyNotify destroy);
+
+/* Client Context Provider */
+
+#define WP_TYPE_CLIENT_CONTEXT_PROVIDER (wp_client_context_provider_get_type ())
+G_DECLARE_FINAL_TYPE (WpClientContextProvider, wp_client_context_provider,
+    WP, CLIENT_CONTEXT_PROVIDER, WpPlugin)
 
 G_END_DECLS
 

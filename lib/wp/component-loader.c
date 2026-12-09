@@ -8,8 +8,8 @@
 
 #include "wp.h"
 #include "private/component-loader.h"
+#include "private/plugin.h"
 #include "private/registry.h"
-#include "private/context.h"
 
 #include <pipewire/impl.h>
 
@@ -761,182 +761,6 @@ wp_component_array_load_task_new (WpSpaJson * json, WpProperties * profile,
   return t;
 }
 
-/*** built-in components ***/
-
-static void
-ensure_no_media_session_om_installed (WpObjectManager * om, GAsyncResult * res,
-    gpointer data)
-{
-  g_autoptr (GTask) task = G_TASK (data);
-  GError *error = NULL;
-
-  if (!wp_object_activate_finish (WP_OBJECT (om), res, &error)) {
-    g_task_return_error (task, error);
-    return;
-  }
-  if (wp_object_manager_get_n_objects (om) > 0) {
-    g_task_return_new_error (task,
-        WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
-        "pipewire-media-session appears to be running; "
-        "please stop it before starting wireplumber");
-    return;
-  }
-  g_task_return_pointer (task, NULL, NULL);
-}
-
-static gboolean
-ensure_no_media_session_task_idle (GTask * task)
-{
-  /* removing this idle source will cause the task to be destroyed */
-  return g_task_get_completed (task) ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
-}
-
-static void
-ensure_no_media_session (GTask * task, WpCore * core, WpSpaJson * args)
-{
-  WpObjectManager *om = wp_object_manager_new (core);
-
-  wp_info_object (core, "checking if pipewire-media-session is running...");
-
-  /* make the object manager owned by the task and the task owned by the core;
-     use an idle callback to test when it is ok to unref the task */
-  g_task_set_task_data (task, om, g_object_unref);
-  WpMainContext *wp_ctx =
-      wp_core_get_main_context (core);
-  wp_context_idle_add (WP_CONTEXT (wp_ctx),
-      NULL, (GSourceFunc) ensure_no_media_session_task_idle,
-      g_object_ref (task), g_object_unref);
-
-  wp_object_manager_add_interest (om, WP_TYPE_CLIENT,
-      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY,
-      "application.name", "=s", "pipewire-media-session", NULL);
-  wp_object_activate (WP_OBJECT (om), WP_OBJECT_MANAGER_FEATURE_INSTALLED,
-      NULL, (GAsyncReadyCallback) ensure_no_media_session_om_installed,
-      g_object_ref (task));
-}
-
-/* Builds the properties of a client context from those of the main core's
-   connection and the "context.properties" of the component's "arguments" */
-static WpProperties *
-build_client_context_properties_from_args (WpCore * core, WpSpaJson * args)
-{
-  g_autoptr (WpProperties) props = wp_connection_get_properties (
-      wp_core_get_connection (core));
-
-  /* we are going to modify these */
-  props = wp_properties_ensure_unique_owner (g_steal_pointer (&props));
-
-  /* properties that describe the main core's connection specifically */
-  wp_properties_set (props, PW_KEY_CORE_NAME, NULL);
-
-  /* mark this connection, so that it can be told apart in pw-cli & friends */
-  wp_properties_set (props, "wireplumber.client-context", "true");
-  {
-    const gchar *app_name = wp_properties_get (props, PW_KEY_APP_NAME);
-    g_autofree gchar *name = g_strdup_printf ("%s [client]",
-        app_name ? app_name : "WirePlumber");
-    wp_properties_set (props, PW_KEY_APP_NAME, name);
-  }
-
-  /* This context is configured entirely from its "spa-libs" and "modules",
-     so keep pw_context_new() from loading pipewire's client.conf on top of
-     that.
-     "null" is pipewire's documented way to disable loading a .conf file;
-     allow-empty then silences the warning about the (still empty at that
-     point) context.modules section. */
-  wp_properties_set (props, PW_KEY_CONFIG_NAME, "null");
-  wp_properties_set (props, "context.modules.allow-empty", "true");
-
-  if (args) {
-    g_autoptr (WpSpaJson) j = NULL;
-    if (wp_spa_json_object_get (args, "context.properties", "J", &j, NULL))
-      wp_properties_update_from_json (props, j);
-  }
-
-  return g_steal_pointer (&props);
-}
-
-static void
-load_client_context (GTask * task, WpCore * core, WpSpaJson * args)
-{
-  g_autoptr (GError) error = NULL;
-  g_autoptr (WpClientContext) ctx = NULL;
-  WpContext *main_ctx = WP_CONTEXT (wp_core_get_main_context (core));
-  WpSpaJson *spa_libs = NULL;
-  WpSpaJson *modules = NULL;
-
-  wp_info_object (core, "starting the client context...");
-
-  if (args) {
-    wp_spa_json_object_get (args, "context.spa-libs", "J", &spa_libs, NULL);
-    wp_spa_json_object_get (args, "context.modules", "J", &modules, NULL);
-  }
-
-  /* fall back to the ones of the main context, if any */
-  if (!spa_libs && wp_context_get_spa_libs (main_ctx))
-    spa_libs = wp_spa_json_ref (wp_context_get_spa_libs (main_ctx));
-  if (!modules && wp_context_get_modules (main_ctx))
-    modules = wp_spa_json_ref (wp_context_get_modules (main_ctx));
-
-  ctx = wp_client_context_new (core, wp_context_get_g_main_context (main_ctx),
-      build_client_context_properties_from_args (core, args),
-      spa_libs, modules);
-  if (!wp_client_context_start (ctx, &error)) {
-    g_task_return_error (task, g_steal_pointer (&error));
-    return;
-  }
-
-  g_task_return_pointer (task, g_steal_pointer (&ctx), g_object_unref);
-}
-
-static void
-load_settings_instance (GTask * task, WpCore * core, WpSpaJson * args)
-{
-  g_autofree gchar *metadata_name = NULL;
-  gboolean wait_for_metadata = TRUE;
-  if (args) {
-    wp_spa_json_object_get (args, "metadata.name", "s", &metadata_name, NULL);
-    wp_spa_json_object_get (args, "wait-for-metadata", "b", &wait_for_metadata,
-        NULL);
-  }
-
-  wp_info_object (core, "loading settings instance '%s'...",
-      metadata_name ? metadata_name : "(default: sm-settings)");
-
-  WpSettings *settings = wp_settings_new (core, metadata_name,
-      wait_for_metadata);
-  g_task_return_pointer (task, settings, g_object_unref);
-}
-
-static void
-load_stream_manager (GTask * task, WpCore * core, WpSpaJson * args)
-{
-  wp_info_object (core, "loading stream manager...");
-
-  WpStreamManager *stream_manager = wp_stream_manager_new (core);
-  g_task_return_pointer (task, stream_manager, g_object_unref);
-}
-
-static void
-load_stream_link_manager (GTask * task, WpCore * core, WpSpaJson * args)
-{
-  wp_info_object (core, "loading stream link manager...");
-
-  WpStreamLinkManager *stream_link_manager = wp_stream_link_manager_new (core);
-  g_task_return_pointer (task, stream_link_manager, g_object_unref);
-}
-
-static const struct {
-  const gchar * name;
-  void (*load) (GTask *, WpCore *, WpSpaJson *);
-} builtin_components[] = {
-  { "ensure-no-media-session", ensure_no_media_session },
-  { "client-context", load_client_context },
-  { "settings-instance", load_settings_instance },
-  { "stream-manager", load_stream_manager },
-  { "stream-link-manager", load_stream_link_manager },
-};
-
 /*** WpInternalCompLoader ***/
 
 struct _WpInternalCompLoader
@@ -1187,15 +1011,13 @@ wp_internal_comp_loader_load (WpComponentLoader * self, WpCore * core,
       g_task_return_pointer (task, NULL, NULL);
     }
     else if (g_str_equal (type, "built-in")) {
-      for (guint i = 0; i < G_N_ELEMENTS (builtin_components); i++) {
-        if (g_str_equal (component, builtin_components[i].name)) {
-          builtin_components[i].load (task, core, args);
-          return;
-        }
-      }
-      g_task_return_new_error (task, WP_DOMAIN_LIBRARY,
-          WP_LIBRARY_ERROR_INVALID_ARGUMENT,
-          "invalid 'built-in' component: %s", component);
+      g_autoptr (GError) error = NULL;
+      WpPlugin *c =
+          wp_plugin_builtin_factory_make (core, component, args, &error);
+      if (c)
+        g_task_return_pointer (task, c, g_object_unref);
+      else
+        g_task_return_error (task, g_steal_pointer (&error));
     }
     else {
       g_assert_not_reached ();

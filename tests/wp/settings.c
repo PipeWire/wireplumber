@@ -155,13 +155,15 @@ test_metadata_teardown (TestSettingsFixture *self, gconstpointer user_data)
 static void
 test_settings_setup (TestSettingsFixture *self, gconstpointer user_data)
 {
+  g_autoptr (WpSpaJson) args = wp_spa_json_new_object (
+      "metadata.name", "s", "sm-settings", "wait-for-metadata", "b", TRUE, NULL);
+
   test_metadata_setup (self, user_data);
 
-  self->settings = wp_settings_new (self->base.core, "sm-settings", TRUE);
-  test_object_activate (&self->base, WP_OBJECT (self->settings),
-      WP_OBJECT_FEATURES_ALL);
-  wp_registry_register_object (wp_core_get_registry (self->base.core),
-      g_object_ref (self->settings));
+  g_assert_true (test_core_load_component (&self->base, "settings-instance",
+      "built-in", args, NULL));
+  self->settings = WP_SETTINGS (
+      wp_plugin_find (self->base.core, "settings-instance"));
 }
 
 static void
@@ -187,11 +189,6 @@ test_basic (TestSettingsFixture *self, gconstpointer data)
     g_assert_true (s1 == s2);
     g_assert_false (s1 == s3);
     g_assert_null (s3);
-
-    g_autoptr (WpSettings) s4 = wp_settings_find (self->base.core, NULL);
-    g_auto (GValue) value = G_VALUE_INIT;
-    g_object_get_property (G_OBJECT(s4), "metadata-name", &value);
-    g_assert_cmpstr (g_value_get_string (&value), ==, "sm-settings");
   }
 
   /* Iterator */
@@ -1129,30 +1126,29 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
 static void
 test_no_metadata (TestSettingsFixture *self, gconstpointer data)
 {
-  g_autoptr (WpSettings) s =
-      wp_settings_new (self->base.core, "blah-blah", FALSE);
+  g_autoptr (WpSpaJson) args = wp_spa_json_new_object (
+      "metadata.name", "s", "blah-blah", "wait-for-metadata", "b", FALSE, NULL);
   g_autoptr (GError) error = NULL;
 
-  g_assert_false (test_object_activate_full (self->base.context, WP_OBJECT (s),
-      WP_OBJECT_FEATURES_ALL, NULL, &error));
+  g_assert_false (test_core_load_component (&self->base, "settings-instance",
+      "built-in", args, &error));
   g_assert_error (error, WP_DOMAIN_LIBRARY,
       WP_LIBRARY_ERROR_SERVICE_UNAVAILABLE);
-  g_assert_cmpuint (wp_object_get_active_features (WP_OBJECT (s)), ==, 0);
 }
 
 static void
 test_wait_for_metadata (TestSettingsFixture *self, gconstpointer data)
 {
-  g_autoptr (WpSettings) s =
-      wp_settings_new (self->base.core, "blah-blah", TRUE);
+  g_autoptr (WpSpaJson) args = wp_spa_json_new_object (
+      "metadata.name", "s", "blah-blah", "wait-for-metadata", "b", TRUE, NULL);
   g_autoptr (GAsyncResult) res = NULL;
   g_autoptr (GError) error = NULL;
   g_autoptr (WpImplMetadata) m = NULL;
   g_autoptr (WpImplMetadata) m_schema = NULL;
   g_autoptr (WpImplMetadata) m_persistent = NULL;
 
-  wp_object_activate (WP_OBJECT (s), WP_OBJECT_FEATURES_ALL, NULL,
-      (GAsyncReadyCallback) test_object_activate_done, &res);
+  wp_core_load_component (self->base.core, "settings-instance", "built-in",
+      args, NULL, NULL, (GAsyncReadyCallback) test_object_activate_done, &res);
   wp_connection_sync (wp_core_get_connection (self->base.core), NULL,
       (GAsyncReadyCallback) test_core_done_cb, &self->base);
   g_main_loop_run (self->base.loop);
@@ -1172,7 +1168,7 @@ test_wait_for_metadata (TestSettingsFixture *self, gconstpointer data)
 
   while (!res && !g_test_failed ())
     g_main_context_iteration (self->base.context, TRUE);
-  g_assert_true (wp_object_activate_finish (WP_OBJECT (s), res, &error));
+  g_assert_true (wp_core_load_component_finish (self->base.core, res, &error));
   g_assert_no_error (error);
 }
 

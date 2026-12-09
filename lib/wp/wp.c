@@ -9,6 +9,7 @@
 #include <libintl.h>
 #include "wp.h"
 #include "private/log.h"
+#include "private/plugin.h"
 #include <pipewire/pipewire.h>
 #include "wpbuildbasedirs.h"
 
@@ -53,6 +54,8 @@ wp_init (WpInitFlags flags)
   g_type_ensure (WP_TYPE_NODE);
   g_type_ensure (WP_TYPE_PORT);
   g_type_ensure (WP_TYPE_FACTORY);
+
+  wp_plugin_register_builtin_factories ();
 }
 
 /*!

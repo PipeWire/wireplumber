@@ -9,6 +9,7 @@
 
 #include "private/context.h"
 #include "private/connection.h"
+#include "private/registry.h"
 #include "core.h"
 #include "error.h"
 #include "log.h"
@@ -857,7 +858,7 @@ queue_item_free (QueueItem * item)
  *
  * The client context is a secondary context that runs a `pw_context` on its own
  * `pw_thread_loop`, with its own connection to PipeWire. It is created by the
- * "client-context" built-in component, which starts it and registers it on the
+ * "client-context" built-in plugin, which starts it and registers it on the
  * core, and wp_client_context_find() returns it, or NULL if it does not exist.
  *
  * When it exists, it hosts every PipeWire object that WirePlumber implements
@@ -1498,4 +1499,122 @@ wp_client_context_find (WpCore * core)
   ctx = wp_registry_find_object (wp_core_get_registry (core),
       (GEqualFunc) find_client_context_func, NULL);
   return ctx ? WP_CLIENT_CONTEXT (ctx) : NULL;
+}
+
+/* WpClientContextProvider */
+
+/* Owns the WpClientContext, which is also registered on the core so that
+   wp_client_context_find() can return it */
+struct _WpClientContextProvider
+{
+  WpPlugin parent;
+
+  WpClientContext *ctx;
+};
+
+G_DEFINE_TYPE (WpClientContextProvider, wp_client_context_provider,
+    WP_TYPE_PLUGIN)
+
+static void
+wp_client_context_provider_init (WpClientContextProvider * self)
+{
+}
+
+/* Builds the properties of a client context from those of the main core's
+   connection and the "context.properties" of the plugin's "arguments" */
+static WpProperties *
+build_client_context_properties_from_args (WpCore * core, WpSpaJson * args)
+{
+  g_autoptr (WpProperties) props = wp_connection_get_properties (
+      wp_core_get_connection (core));
+
+  /* we are going to modify these */
+  props = wp_properties_ensure_unique_owner (g_steal_pointer (&props));
+
+  /* properties that describe the main core's connection specifically */
+  wp_properties_set (props, PW_KEY_CORE_NAME, NULL);
+
+  /* mark this connection, so that it can be told apart in pw-cli & friends */
+  wp_properties_set (props, "wireplumber.client-context", "true");
+  {
+    const gchar *app_name = wp_properties_get (props, PW_KEY_APP_NAME);
+    g_autofree gchar *name = g_strdup_printf ("%s [client]",
+        app_name ? app_name : "WirePlumber");
+    wp_properties_set (props, PW_KEY_APP_NAME, name);
+  }
+
+  /* This context is configured entirely from its "spa-libs" and "modules",
+     so keep pw_context_new() from loading pipewire's client.conf on top of
+     that.
+     "null" is pipewire's documented way to disable loading a .conf file;
+     allow-empty then silences the warning about the (still empty at that
+     point) context.modules section. */
+  wp_properties_set (props, PW_KEY_CONFIG_NAME, "null");
+  wp_properties_set (props, "context.modules.allow-empty", "true");
+
+  if (args) {
+    g_autoptr (WpSpaJson) j = NULL;
+    if (wp_spa_json_object_get (args, "context.properties", "J", &j, NULL))
+      wp_properties_update_from_json (props, j);
+  }
+
+  return g_steal_pointer (&props);
+}
+
+static void
+wp_client_context_provider_enable (WpPlugin * plugin,
+    WpTransition * transition)
+{
+  WpClientContextProvider *self = WP_CLIENT_CONTEXT_PROVIDER (plugin);
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
+  WpSpaJson *args = wp_plugin_get_arguments (plugin);
+  g_autoptr (GError) error = NULL;
+  g_autoptr (WpClientContext) ctx = NULL;
+  WpContext *main_ctx = WP_CONTEXT (wp_core_get_main_context (core));
+  WpSpaJson *spa_libs = NULL;
+  WpSpaJson *modules = NULL;
+
+  wp_info_object (core, "starting the client context...");
+
+  if (args) {
+    wp_spa_json_object_get (args, "context.spa-libs", "J", &spa_libs, NULL);
+    wp_spa_json_object_get (args, "context.modules", "J", &modules, NULL);
+  }
+
+  /* fall back to the ones of the main context, if any */
+  if (!spa_libs && wp_context_get_spa_libs (main_ctx))
+    spa_libs = wp_spa_json_ref (wp_context_get_spa_libs (main_ctx));
+  if (!modules && wp_context_get_modules (main_ctx))
+    modules = wp_spa_json_ref (wp_context_get_modules (main_ctx));
+
+  ctx = wp_client_context_new (core, wp_context_get_g_main_context (main_ctx),
+      build_client_context_properties_from_args (core, args),
+      spa_libs, modules);
+  if (!wp_client_context_start (ctx, &error)) {
+    wp_transition_return_error (transition, g_steal_pointer (&error));
+    return;
+  }
+
+  self->ctx = g_steal_pointer (&ctx);
+  wp_registry_register_object (wp_core_get_registry (core),
+      g_object_ref (self->ctx));
+
+  wp_object_update_features (WP_OBJECT (self), WP_PLUGIN_FEATURE_ENABLED, 0);
+}
+
+static void
+wp_client_context_provider_disable (WpPlugin * plugin)
+{
+  WpClientContextProvider *self = WP_CLIENT_CONTEXT_PROVIDER (plugin);
+
+  g_clear_object (&self->ctx);
+}
+
+static void
+wp_client_context_provider_class_init (WpClientContextProviderClass * klass)
+{
+  WpPluginClass *plugin_class = (WpPluginClass *) klass;
+
+  plugin_class->enable = wp_client_context_provider_enable;
+  plugin_class->disable = wp_client_context_provider_disable;
 }

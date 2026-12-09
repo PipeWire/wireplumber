@@ -10,6 +10,7 @@
 #define __WIREPLUMBER_PLUGIN_H__
 
 #include "object.h"
+#include "spa-json.h"
 
 G_BEGIN_DECLS
 
@@ -46,6 +47,9 @@ WpPlugin * wp_plugin_find (WpCore * core, const gchar * plugin_name);
 
 WP_API
 const gchar * wp_plugin_get_name (WpPlugin * self);
+
+WP_API
+WpSpaJson * wp_plugin_get_arguments (WpPlugin * self);
 
 G_END_DECLS
 
