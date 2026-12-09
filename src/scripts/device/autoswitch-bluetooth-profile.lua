@@ -29,9 +29,11 @@ cutils = require ("common-utils")
 dutils = require ("device-utils")
 stream_utils = require ("stream-utils")
 log = Log.open_topic ("s-device")
-persistent_storage_hooks_registered = false
 
-local state = nil
+-- finish activation once the state is loaded
+Script.async_activation = true
+
+local state_meta = StateMetadata ("bluetooth-autoswitch")
 local headset_profiles = {}
 local non_headset_profiles = {}
 local capture_stream_links = {}
@@ -40,14 +42,21 @@ local switch_timeout_source = {}
 
 function saveHeadsetProfile (device, profile_name, persistent)
   local key = "saved-headset-profile:" .. device.properties ["device.name"]
-  headset_profiles [key] = profile_name
-  if state ~= nil and persistent then
-    state:save_after_timeout (headset_profiles)
+  if persistent and
+      Settings.get_boolean ("bluetooth.use-persistent-storage") then
+    headset_profiles [key] = nil
+    state_meta:set (key, profile_name)
+  else
+    headset_profiles [key] = profile_name
   end
 end
 
 function getSavedHeadsetProfile (device)
   local key = "saved-headset-profile:" .. device.properties ["device.name"]
+  if headset_profiles [key] == nil and
+      Settings.get_boolean ("bluetooth.use-persistent-storage") then
+    return state_meta:get (key)
+  end
   return headset_profiles [key]
 end
 
@@ -615,19 +624,6 @@ local device_enumprofile_changed_hook = SimpleEventHook {
   end
 }
 
-function evaluatePersistentStorage ()
-  if Settings.get_boolean ("bluetooth.use-persistent-storage") and
-      not persistent_storage_hooks_registered then
-    state = State ("bluetooth-autoswitch")
-    headset_profiles = state:load ()
-    persistent_storage_hooks_registered = true
-  elseif persistent_storage_hooks_registered then
-    state = nil
-    headset_profiles = {}
-    persistent_storage_hooks_registered = false
-  end
-end
-
 function evaluateAutoswitch ()
   if Settings.get_boolean ("bluetooth.autoswitch-to-headset-profile") then
     switch_profile_hook:register ()
@@ -655,12 +651,26 @@ function evaluateAutoswitch ()
   end
 end
 
-Settings.subscribe ("bluetooth.use-persistent-storage", function ()
-  evaluatePersistentStorage ()
-end)
-evaluatePersistentStorage ()
+local evaluate_autoswitch_on_setting_changed_hook = SimpleEventHook {
+  name = "device/evaluate-autoswitch-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "bluetooth.autoswitch-to-headset-profile" },
+    },
+  },
+  execute = function (event)
+    evaluateAutoswitch ()
+  end
+}
 
-Settings.subscribe ("bluetooth.autoswitch-to-headset-profile", function ()
+state_meta:activate (Features.ALL, function (_, e)
+  if e then
+    log:warning ("failed to activate state metadata: " .. e)
+  end
+
+  evaluate_autoswitch_on_setting_changed_hook:register ()
   evaluateAutoswitch ()
+
+  Script:finish_activation ()
 end)
-evaluateAutoswitch ()
