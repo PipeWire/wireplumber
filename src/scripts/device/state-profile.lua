@@ -14,8 +14,11 @@
 cutils = require ("common-utils")
 log = Log.open_topic ("s-device")
 
+-- finish activation once the state is loaded
+Script.async_activation = true
+
 -- the state meta storage
-state_meta = nil
+state_meta = StateMetadata ("default-profile")
 
 find_stored_profile_hook = SimpleEventHook {
   name = "device/find-stored-profile",
@@ -160,26 +163,37 @@ reevaluate_on_state_changed_hook = SimpleEventHook {
 }
 
 function toggleState (enable)
-  if enable and not state_meta then
-    state_meta = StateMetadata ("default-profile")
-    state_meta:activate (Features.ALL, function (_, e)
-      if e then
-        log:warning ("failed to activate state metadata: " .. e)
-      end
-    end)
+  if enable then
     find_stored_profile_hook:register ()
     store_user_selected_profile_hook:register ()
     reevaluate_on_state_changed_hook:register ()
-  elseif not enable and state_meta then
-    state_meta:deactivate (Features.ALL)
-    state_meta = nil
+  else
     find_stored_profile_hook:remove ()
     store_user_selected_profile_hook:remove ()
     reevaluate_on_state_changed_hook:remove ()
   end
 end
 
-Settings.subscribe ("device.restore-profile", function ()
+toggle_state_on_setting_changed_hook = SimpleEventHook {
+  name = "device/toggle-state-profile-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "device.restore-profile" },
+    },
+  },
+  execute = function (event)
+    toggleState (Settings.get_boolean ("device.restore-profile"))
+  end
+}
+
+state_meta:activate (Features.ALL, function (_, e)
+  if e then
+    log:warning ("failed to activate state metadata: " .. e)
+  end
+
+  toggle_state_on_setting_changed_hook:register ()
   toggleState (Settings.get_boolean ("device.restore-profile"))
+
+  Script:finish_activation ()
 end)
-toggleState (Settings.get_boolean ("device.restore-profile"))
