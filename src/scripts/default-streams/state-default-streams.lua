@@ -12,10 +12,9 @@
 
 log = Log.open_topic ("s-default-streams")
 
-
 -- the state storage
-state = nil
-state_table = nil
+state = State ("default-streams")
+state_table = state:load ()
 
 find_stored_default_stream_hook = SimpleEventHook {
   name = "default-streams/find-stored-default-stream",
@@ -196,22 +195,28 @@ function updateStored (def_stream_type, stored)
 end
 
 function toggleState (enable)
-  if enable and not state then
-    state = State ("default-streams")
-    state_table = state:load ()
+  if enable then
     find_stored_default_stream_hook:register ()
     store_configured_default_streams_hook:register ()
     metadata_added_hook:register ()
-  elseif not enable and state then
-    state = nil
-    state_table = nil
+  else
     find_stored_default_stream_hook:remove ()
     store_configured_default_streams_hook:remove ()
     metadata_added_hook:remove ()
   end
 end
 
-Settings.subscribe ("stream.restore-default-targets", function ()
-  toggleState (Settings.get_boolean ("stream.restore-default-targets"))
-end)
+SimpleEventHook {
+  name = "default-streams/toggle-state-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "stream.restore-default-targets" },
+    },
+  },
+  execute = function (event)
+    toggleState (Settings.get_boolean ("stream.restore-default-targets"))
+  end
+}:register ()
+
 toggleState (Settings.get_boolean ("stream.restore-default-targets"))
