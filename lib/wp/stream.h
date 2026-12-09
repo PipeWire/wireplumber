@@ -127,7 +127,7 @@ WP_API
 WpStreamShape wp_stream_get_shape (WpStream *self);
 
 WP_API
-gboolean wp_stream_is_compatible (WpStream * self, WpStream *stream,
+gboolean wp_stream_is_compatible (WpStream * self, WpStream *other,
     gboolean *encoded_only);
 
 WP_API
