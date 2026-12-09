@@ -17,9 +17,11 @@ cutils = require ("common-utils")
 dutils = require ("device-utils")
 log = Log.open_topic ("s-device")
 
--- the state storage
-state = nil
-state_table = nil
+-- finish activation once the state is loaded
+Script.async_activation = true
+
+-- the state meta storage
+state_meta = StateMetadata ("default-routes")
 
 -- hook to restore routes selection for a newly selected profile
 find_stored_routes_hook = SimpleEventHook {
@@ -295,38 +297,35 @@ function saveRouteProps (dev_info, route)
   local props = route.props.properties
   local key = routePropsKey (dev_info, route)
 
-  state_table [key] = Json.Object {
+  state_meta:set (key, Json.Object {
     volume = props.volume,
     mute = props.mute,
     channelVolumes = props.channelVolumes and Json.Array (props.channelVolumes),
     channelMap = props.channelMap and Json.Array (props.channelMap),
     latencyOffsetNsec = props.latencyOffsetNsec,
     iec958Codecs = props.iec958Codecs and Json.Array (props.iec958Codecs),
-  }:to_string ()
-
-  state:save_after_timeout (state_table)
+  }:to_string ())
 end
 
 -- copies existing per-device route preferences to the ASHA set on first use
 function migrateAshaRouteProps (dev_info, route)
   local key = routePropsKey (dev_info, route)
-  if state_table [key] or not dev_info.asha_set or
+  if state_meta:get (key) or not dev_info.asha_set or
       route.direction ~= "Output" then
     return
   end
 
   local prefix = dev_info.name .. ":output:"
-  local value = state_table [prefix .. route.name] or
-      state_table [prefix .. route.name:gsub ("%-set%-", "-")]
+  local value = state_meta:get (prefix .. route.name) or
+      state_meta:get ((prefix .. route.name:gsub ("%-set%-", "-")))
   if value then
-    state_table [key] = value
-    state:save_after_timeout (state_table)
+    state_meta:set (key, value)
   end
 end
 
 function getStoredRouteProps (dev_info, route)
   local key = routePropsKey (dev_info, route)
-  local value = state_table [key]
+  local value = state_meta:get (key)
   if value then
     local json = Json.Raw (value)
     if json and json:is_object () then
@@ -349,8 +348,7 @@ function saveProfileRoutes (dev_info, profile_name)
 
   if #routes > 0 then
     local key = dev_info.name .. ":profile:" .. profile_name
-    state_table [key] = Json.Array (routes):to_string()
-    state:save_after_timeout (state_table)
+    state_meta:set (key, Json.Array (routes):to_string())
   end
 end
 
@@ -358,7 +356,7 @@ end
 -- for the given device and profile
 function getStoredProfileRoutes (dev_info, profile_name)
   local key = dev_info.name .. ":profile:" .. profile_name
-  local value = state_table [key]
+  local value = state_meta:get (key)
   if value then
     local json = Json.Raw (value)
     if json and json:is_array () then
@@ -369,22 +367,37 @@ function getStoredProfileRoutes (dev_info, profile_name)
 end
 
 function toggleState (enable)
-  if enable and not state then
-    state = State ("default-routes")
-    state_table = state:load ()
+  if enable then
     find_stored_routes_hook:register ()
     apply_route_props_hook:register ()
     store_or_restore_routes_hook:register ()
-  elseif not enable and state then
-    state = nil
-    state_table = nil
+  else
     find_stored_routes_hook:remove ()
     apply_route_props_hook:remove ()
     store_or_restore_routes_hook:remove ()
   end
 end
 
-Settings.subscribe ("device.restore-routes", function ()
+toggle_state_on_setting_changed_hook = SimpleEventHook {
+  name = "device/toggle-state-routes-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "device.restore-routes" },
+    },
+  },
+  execute = function (event)
+    toggleState (Settings.get_boolean ("device.restore-routes"))
+  end
+}
+
+state_meta:activate (Features.ALL, function (_, e)
+  if e then
+    log:warning ("failed to activate state metadata: " .. e)
+  end
+
+  toggle_state_on_setting_changed_hook:register ()
   toggleState (Settings.get_boolean ("device.restore-routes"))
+
+  Script:finish_activation ()
 end)
-toggleState (Settings.get_boolean ("device.restore-routes"))
