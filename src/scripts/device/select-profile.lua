@@ -44,10 +44,19 @@ SimpleEventHook {
   end
 }:register()
 
-Settings.subscribe ("bluetooth.profile-preference", function ()
-  source = source or Plugin.find ("standard-event-source")
-  local device_om = source:call ("get-object-manager", "device")
-  for device in device_om:iterate () do
-    source:call ("push-event", "select-profile", device, nil)
+SimpleEventHook {
+  name = "device/select-profile-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "bluetooth.profile-preference" },
+    },
+  },
+  execute = function (event)
+    local source = event:get_source ()
+    local device_om = source:call ("get-object-manager", "device")
+    for device in device_om:iterate () do
+      source:call ("push-event", "select-profile", device, nil)
+    end
   end
-end)
+}:register ()

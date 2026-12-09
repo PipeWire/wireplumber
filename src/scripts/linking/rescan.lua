@@ -241,7 +241,17 @@ function handleMoveSetting (enable)
   end
 end
 
-Settings.subscribe ("linking.allow-moving-streams", function ()
-  handleMoveSetting (Settings.get_boolean ("linking.allow-moving-streams"))
-end)
+SimpleEventHook {
+  name = "linking/toggle-move-rescan-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "linking.allow-moving-streams" },
+    },
+  },
+  execute = function (event)
+    handleMoveSetting (Settings.get_boolean ("linking.allow-moving-streams"))
+  end
+}:register ()
+
 handleMoveSetting (Settings.get_boolean ("linking.allow-moving-streams"))

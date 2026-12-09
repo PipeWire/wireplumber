@@ -232,10 +232,19 @@ function toggleState ()
   end
 end
 
-Settings.subscribe ("device.routes.mute-on-alsa-playback-removed", function ()
-  toggleState ()
-end)
-Settings.subscribe ("device.routes.mute-on-bluetooth-playback-removed", function ()
-  toggleState ()
-end)
+SimpleEventHook {
+  name = "device/toggle-automute-alsa-routes-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "c",
+          "device.routes.mute-on-alsa-playback-removed",
+          "device.routes.mute-on-bluetooth-playback-removed" },
+    },
+  },
+  execute = function (event)
+    toggleState ()
+  end
+}:register ()
+
 toggleState ()

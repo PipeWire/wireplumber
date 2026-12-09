@@ -327,13 +327,12 @@ rescan_hook = SimpleEventHook {
 }
 
 
-function updateEnabled ()
+function updateEnabled (source)
   local enable = Settings.get_boolean ("linking.pause-playback")
 
   log:debug (string.format ("enabled: %s", tostring(enable)))
 
   if enable and not script_active then
-    local source = Plugin.find ("standard-event-source")
     initializeState ()
     initializeLinks (source)
     link_hook:register ()
@@ -345,12 +344,23 @@ function updateEnabled ()
     pause_hook:remove ()
     rescan_hook:remove ()
     if need_rescan then
-      local source = Plugin.find ("standard-event-source")
       source:call ("push-event", "rescan-for-linking", nil, nil)
     end
     initializeState ()
   end
 end
 
-Settings.subscribe ("linking.pause-playback", updateEnabled)
-updateEnabled ()
+SimpleEventHook {
+  name = "linking/toggle-pause-mpris-on-setting-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "setting-changed" },
+      Constraint { "event.subject.key", "=", "linking.pause-playback" },
+    },
+  },
+  execute = function (event)
+    updateEnabled (event:get_source ())
+  end
+}:register ()
+
+updateEnabled (Plugin.find ("standard-event-source"))
