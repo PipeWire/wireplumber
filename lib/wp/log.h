@@ -35,7 +35,7 @@ G_STATIC_ASSERT (G_LOG_LEVEL_USER_SHIFT == 8);
     (object ? G_OBJECT_TYPE_NAME(object) : "invalid"), object
 
 WP_API
-gboolean wp_log_set_level (const gchar *log_level);
+gboolean wp_log_set_level (const gchar *level_str);
 
 /*!
  * \brief WpLogTopic flags
