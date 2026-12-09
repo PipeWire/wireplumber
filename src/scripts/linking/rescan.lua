@@ -211,33 +211,33 @@ SimpleEventHook {
   end
 }:register ()
 
+move_hook = SimpleEventHook {
+  name = "linking/rescan-trigger-on-target-metadata-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "metadata-changed" },
+      Constraint { "metadata.name", "=", "default" },
+      Constraint { "event.subject.key", "c", "target.object", "target.node" },
+    },
+    EventInterest {
+      Constraint { "event.type", "=", "metadata-changed" },
+      Constraint { "metadata.name", "=", "default" },
+      Constraint { "event.subject.key", "#", "target.stream.*" },
+    },
+  },
+  execute = function (event)
+    if handles.rescan_enabled then
+      local source = event:get_source ()
+      source:call ("schedule-rescan", "linking")
+    end
+  end
+}
+
 function handleMoveSetting (enable)
-  if (not handles.move_hook) and (enable == true) then
-    handles.move_hook = SimpleEventHook {
-      name = "linking/rescan-trigger-on-target-metadata-changed",
-      interests = {
-        EventInterest {
-          Constraint { "event.type", "=", "metadata-changed" },
-          Constraint { "metadata.name", "=", "default" },
-          Constraint { "event.subject.key", "c", "target.object", "target.node" },
-        },
-        EventInterest {
-          Constraint { "event.type", "=", "metadata-changed" },
-          Constraint { "metadata.name", "=", "default" },
-          Constraint { "event.subject.key", "#", "target.stream.*" },
-        },
-      },
-      execute = function (event)
-        if handles.rescan_enabled then
-          local source = event:get_source ()
-          source:call ("schedule-rescan", "linking")
-        end
-      end
-    }
-    handles.move_hook:register()
-  elseif (handles.move_hook) and (enable == false) then
-    handles.move_hook:remove ()
-    handles.move_hook = nil
+  if enable then
+    move_hook:register ()
+  else
+    move_hook:remove ()
   end
 end
 

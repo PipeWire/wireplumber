@@ -30,7 +30,6 @@ dutils = require ("device-utils")
 stream_utils = require ("stream-utils")
 log = Log.open_topic ("s-device")
 persistent_storage_hooks_registered = false
-autoswitch_hooks_registered = false
 
 local state = nil
 local headset_profiles = {}
@@ -654,11 +653,7 @@ function evaluatePersistentStorage ()
 end
 
 function evaluateAutoswitch ()
-  if Settings.get_boolean ("bluetooth.autoswitch-to-headset-profile") and
-      not autoswitch_hooks_registered then
-    capture_stream_links = {}
-    restore_timeout_source = {}
-    switch_timeout_source = {}
+  if Settings.get_boolean ("bluetooth.autoswitch-to-headset-profile") then
     switch_profile_hook:register ()
     restore_profile_hook:register ()
     evaluate_bluetooth_profiles_hook:register ()
@@ -668,11 +663,7 @@ function evaluateAutoswitch ()
     stream_added_hook:register ()
     device_profile_changed_hook:register ()
     device_enumprofile_changed_hook:register ()
-    autoswitch_hooks_registered = true
-  elseif autoswitch_hooks_registered then
-    capture_stream_links = nil
-    restore_timeout_source = nil
-    switch_timeout_source = nil
+  else
     switch_profile_hook:remove ()
     restore_profile_hook:remove ()
     evaluate_bluetooth_profiles_hook:remove ()
@@ -682,7 +673,9 @@ function evaluateAutoswitch ()
     stream_added_hook:remove ()
     device_profile_changed_hook:remove ()
     device_enumprofile_changed_hook:remove ()
-    autoswitch_hooks_registered = false
+    capture_stream_links = {}
+    restore_timeout_source = {}
+    switch_timeout_source = {}
   end
 end
 
