@@ -8,6 +8,8 @@
 -- Pause media player applications when (one of) their output
 -- target(s) goes away.
 
+dutils = require ("device-utils")
+
 log = Log.open_topic ("s-linking.mpris")
 
 mpris = Plugin.find ("mpris")
@@ -202,6 +204,7 @@ pause_hook = SimpleEventHook {
     local client_om = source:call ("get-object-manager", "client")
     local stream_om = source:call ("get-object-manager", "stream")
     local node_om = source:call ("get-object-manager", "node")
+    local device_om = source:call ("get-object-manager", "device")
     -- A removed node is already unbound when its stream-removed event is
     -- dispatched, so get_node_bound_id() does not return its id anymore
     local node_id = tonumber (stream:get_property ("object.id"))
@@ -209,6 +212,20 @@ pause_hook = SimpleEventHook {
     -- Streams are also removed when the EnumPortConfig param of their node
     -- changes
     if stream:get_node_bound_id () == node_id then
+      return
+    end
+
+    -- Do not pause if the device is still present and its active profile has
+    -- an output, as a profile switch will replace the removed node with a new one
+    local device_id = stream:get_property ("device.id")
+    local device = device_id and device_om:lookup {
+      Constraint { "bound-id", "=", device_id, type = "gobject" }
+    }
+    local profile = device and dutils.get_active_profile (device)
+    if profile and dutils.profile_has_route (device, profile.index, "Output") then
+      log:debug (stream, string.format (
+          "stream:%d (node:%d) removed but its device still has an output: not pausing",
+          stream.id, node_id))
       return
     end
 
