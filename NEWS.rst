@@ -1,5 +1,22 @@
-WirePlumber 0.5.20
+WirePlumber 0.5.21
 ~~~~~~~~~~~~~~~~~~
+
+Highlights:
+
+  - This release reverts a change from version 0.5.20 that renamed some sound
+    cards and broke user rules matching on their description. Users are
+    encouraged to upgrade to this release and avoid using 0.5.20.
+
+Fixes:
+
+  - Reverted naming NVIDIA, AMD and Intel sound cards "Graphics Card", as it
+    also matched sound cards that are not graphics cards (!993)
+
+Past releases
+~~~~~~~~~~~~~
+
+WirePlumber 0.5.20
+..................
 
 Additions & Enhancements:
 
@@ -45,9 +62,6 @@ Fixes:
 
   - Fixed proxies of registry objects not being able to be bound again after
     destroying them (!972)
-
-Past releases
-~~~~~~~~~~~~~
 
 WirePlumber 0.5.19
 ..................
