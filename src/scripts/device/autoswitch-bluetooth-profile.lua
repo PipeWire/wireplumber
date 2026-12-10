@@ -73,32 +73,8 @@ function findProfile (device, index, name)
   return nil
 end
 
-function getCurrentProfile (device)
-  for p in device:iterate_params ("Profile") do
-    local profile = cutils.parseParam (p, "Profile")
-    if profile then
-      return profile
-    end
-  end
-  return nil
-end
-
-function hasProfileInputRoute (device, profile_index)
-  for p in device:iterate_params ("EnumRoute") do
-    local route = cutils.parseParam (p, "EnumRoute")
-    if route and route.direction == "Input" and route.profiles then
-      for _, v in pairs (route.profiles) do
-        if v == profile_index then
-          return true
-        end
-      end
-    end
-  end
-  return false
-end
-
 function isHeadsetProfile (device, profile)
-  if hasProfileInputRoute (device, profile.index) and
+  if dutils.profile_has_route (device, profile.index, "Input") and
       (string.find (profile.name, "^headset%-head%-unit") or profile.name == "bap-duplex") then
     return true
   else
@@ -153,7 +129,7 @@ function switchDeviceToHeadsetProfile (dev_id, device_om, stream_om)
   end
 
   -- Do not switch if the current profile is already a headset profile
-  local cur_profile = getCurrentProfile (device)
+  local cur_profile = dutils.get_active_profile (device)
   if cur_profile ~= nil and isHeadsetProfile (device, cur_profile) then
     log:info (device,
         "Current profile is already a headset profile, no need to switch")
@@ -216,7 +192,7 @@ function restoreProfile (dev_id, device_om)
   end
 
   -- Do not restore if the current profile is already a non-headset profile
-  local cur_profile = getCurrentProfile (device)
+  local cur_profile = dutils.get_active_profile (device)
   if cur_profile ~= nil and not isHeadsetProfile (device, cur_profile) then
     log:info (device,
         "Current profile is already a non-headset profile, no need to restore")
@@ -589,7 +565,7 @@ local device_profile_changed_hook = SimpleEventHook {
     local device = event:get_subject ()
 
     -- Always save the current profile when it changes
-    local cur_profile = getCurrentProfile (device)
+    local cur_profile = dutils.get_active_profile (device)
     if cur_profile ~= nil then
       if isHeadsetProfile (device, cur_profile) then
         log:info (device, "Saving headset profile " .. cur_profile.name)

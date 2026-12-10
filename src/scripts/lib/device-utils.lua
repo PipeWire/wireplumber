@@ -83,4 +83,31 @@ function module.is_bluetooth_autoswitch_enabled (device)
       not cutils.parseBool (device.properties ["bluetooth.disable-autoswitch"])
 end
 
+-- Returns the active profile of the device, or nil
+function module.get_active_profile (device)
+  for p in device:iterate_params ("Profile") do
+    local profile = cutils.parseParam (p, "Profile")
+    if profile then
+      return profile
+    end
+  end
+  return nil
+end
+
+-- Whether the device profile has a route in the given direction
+-- ("Input" or "Output")
+function module.profile_has_route (device, profile_index, direction)
+  for p in device:iterate_params ("EnumRoute") do
+    local route = cutils.parseParam (p, "EnumRoute")
+    if route and route.direction == direction and route.profiles then
+      for _, v in pairs (route.profiles) do
+        if v == profile_index then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 return module
