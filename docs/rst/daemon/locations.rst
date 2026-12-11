@@ -193,9 +193,13 @@ so in a typical setup this is ``~/.local/state/wireplumber``. The directory is
 created automatically the first time something needs to be saved. Unlike the
 locations described above, this is a single directory and not a search path.
 
+The state files are kept in a sub-directory named after the major and minor
+version of WirePlumber, for example ``~/.local/state/wireplumber/0.6``, so that
+the state of a different WirePlumber version is never loaded.
+
 It is also possible to override the state directory by setting the
-``WIREPLUMBER_STATE_DIR`` environment variable, in which case the state files
-are stored directly in the directory it names:
+``WIREPLUMBER_STATE_DIR`` environment variable, in which case the version
+sub-directory is created in the directory it names:
 
 .. code-block:: bash
 
@@ -339,7 +343,8 @@ whenever it changes, which would bring back the deleted entries.
 
 The ``wpctl reset`` command takes care of this: it stops the daemon, deletes
 the state directory described above (``$WIREPLUMBER_STATE_DIR`` if it is set in
-its environment) and starts the daemon again. It can optionally
+its environment), including the state of other versions, and starts the daemon
+again. It can optionally
 delete the user's configuration files as well, and it can be asked to only
 report what it would delete, without deleting anything:
 

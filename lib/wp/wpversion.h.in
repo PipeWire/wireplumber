@@ -1,2 +1,5 @@
 #define WIREPLUMBER_VERSION "@version@"
+#define WIREPLUMBER_MAJOR_VERSION @major_version@
+#define WIREPLUMBER_MINOR_VERSION @minor_version@
+#define WIREPLUMBER_MICRO_VERSION @micro_version@
 #define WIREPLUMBER_API_VERSION "@api_version@"

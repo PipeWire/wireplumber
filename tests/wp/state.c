@@ -207,10 +207,12 @@ test_state_location (void)
 {
   g_autoptr (WpState) state = wp_state_new ("location");
   const gchar *env_dir = g_getenv ("WIREPLUMBER_STATE_DIR");
+  g_autofree gchar *version = g_strdup_printf ("%d.%d",
+      WIREPLUMBER_MAJOR_VERSION, WIREPLUMBER_MINOR_VERSION);
   g_autofree gchar *expected = env_dir ?
-      g_build_filename (env_dir, "location", NULL) :
+      g_build_filename (env_dir, version, "location", NULL) :
       g_build_filename (g_getenv ("XDG_STATE_HOME"), "wireplumber",
-          "location", NULL);
+          version, "location", NULL);
 
   g_assert_cmpstr (wp_state_get_location (state), ==, expected);
 }

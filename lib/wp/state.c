@@ -148,7 +148,11 @@ G_DEFINE_TYPE (WpState, wp_state, G_TYPE_OBJECT)
 static char *
 get_new_location (const char *name)
 {
-  g_autofree gchar *path = wp_base_dirs_get_state_dir ();
+  g_autofree gchar *base = wp_base_dirs_get_state_dir ();
+  /* keep the state of each major.minor version apart */
+  g_autofree gchar *version = g_strdup_printf ("%d.%d",
+      WIREPLUMBER_MAJOR_VERSION, WIREPLUMBER_MINOR_VERSION);
+  g_autofree gchar *path = g_build_filename (base, version, NULL);
 
   /* Create the directory if it doesn't exist */
   if (g_mkdir_with_parents (path, 0700) < 0)

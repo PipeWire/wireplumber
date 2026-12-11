@@ -114,6 +114,9 @@ wpenums_include_dir = include_directories('.')
 
 wpversion_data = configuration_data()
 wpversion_data.set('version', meson.project_version())
+wpversion_data.set('major_version', wireplumber_version_major)
+wpversion_data.set('minor_version', wireplumber_version_minor)
+wpversion_data.set('micro_version', wireplumber_version_micro)
 wpversion_data.set('api_version', wireplumber_api_version)
 wpversion = configure_file(
   input : 'wpversion.h.in',
