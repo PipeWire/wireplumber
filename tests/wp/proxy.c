@@ -235,6 +235,48 @@ test_link_error (TestFixture *f, gconstpointer data)
   g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED);
 }
 
+static WpLink *
+new_invalid_link (TestFixture *f)
+{
+  g_autoptr (WpTestServerLocker) lock =
+      wp_test_server_locker_new (&f->base.server);
+
+  g_assert_nonnull (pw_context_load_module (f->base.server.context,
+          "libpipewire-module-link-factory", NULL, NULL));
+
+  return wp_link_new_from_factory (f->base.core, "link-factory",
+      wp_properties_new (
+          "link.output.node", "invalid",
+          "link.input.node", "invalid",
+          NULL));
+}
+
+/* drops the last reference to the object while its activation is aborted */
+static void
+unref_on_activate_error (WpObject * object, GAsyncResult * res,
+    TestFixture * f)
+{
+  g_autoptr (GError) error = NULL;
+
+  g_assert_false (wp_object_activate_finish (object, res, &error));
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED);
+  g_assert_nonnull (strstr (error->message, "unknown output port"));
+  g_object_unref (object);
+  g_main_loop_quit (f->base.loop);
+}
+
+static void
+test_link_error_unref (TestFixture *f, gconstpointer data)
+{
+  WpLink *link = new_invalid_link (f);
+
+  g_object_add_weak_pointer (G_OBJECT (link), (gpointer *) &link);
+  wp_object_activate (WP_OBJECT (link), WP_OBJECT_FEATURES_ALL, NULL,
+      (GAsyncReadyCallback) unref_on_activate_error, f);
+  g_main_loop_run (f->base.loop);
+  g_assert_null (link);
+}
+
 static void
 enum_params_error_cb (WpPipewireObject * object, GAsyncResult * res,
     WpBaseTestFixture * f)
@@ -644,6 +686,8 @@ main (gint argc, gchar *argv[])
       test_proxy_setup, test_node, test_proxy_teardown);
   g_test_add ("/wp/proxy/link_error", TestFixture, NULL,
       test_proxy_setup, test_link_error, test_proxy_teardown);
+  g_test_add ("/wp/proxy/link_error_unref", TestFixture, NULL,
+      test_proxy_setup, test_link_error_unref, test_proxy_teardown);
   g_test_add ("/wp/proxy/enum_params_error", TestFixture, NULL,
       test_proxy_setup, test_enum_params_error, test_proxy_teardown);
   g_test_add ("/wp/proxy/set_param_error", TestFixture, NULL,
