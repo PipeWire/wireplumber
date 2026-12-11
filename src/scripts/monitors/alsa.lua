@@ -19,6 +19,8 @@ config.rules = cutils.load_rules_from_section ("monitor.alsa.rules")
 -- unique device/node name tables
 device_names_table = nil
 node_names_table = nil
+-- graphics card descriptions: desc = gpu_descs_table[device_name]
+gpu_descs_table = nil
 
 -- SPA ids to node names: name = id_name_table[device_id][node_id]
 id_name_table = nil
@@ -672,6 +674,11 @@ function prepareDevice(parent, id, obj_type, factory, properties)
     local f = properties["device.form-factor"]
     local c = properties["device.class"]
     local n = properties["api.alsa.card.name"]
+    local gpu_vendors = {
+      ["0x10de"] = "NVIDIA",
+      ["0x1002"] = "AMD",
+      ["0x8086"] = "Intel",
+    }
 
     if n == "Loopback" then
       d = I18n.gettext("Loopback")
@@ -679,6 +686,31 @@ function prepareDevice(parent, id, obj_type, factory, properties)
       d = I18n.gettext("Built-in Audio")
     elseif c == "modem" then
       d = I18n.gettext("Modem")
+    elseif f == "gpu" or f == "external-gpu" then
+      local vendor = gpu_vendors[properties["device.vendor.id"]] or
+          properties["device.vendor.name"]
+      if f == "external-gpu" then
+        d = vendor and
+            string.format (I18n.gettext ("%s External Graphics Card"), vendor)
+            or I18n.gettext ("External Graphics Card")
+      else
+        d = vendor and string.format (I18n.gettext ("%s Graphics Card"), vendor)
+            or I18n.gettext ("Graphics Card")
+      end
+
+      -- number cards of the same vendor, starting with the second one
+      local used = {}
+      for _, desc in pairs (gpu_descs_table) do
+        used[desc] = true
+      end
+      local base = d
+      for counter = 2, 99, 1 do
+        if not used[d] then
+          break
+        end
+        d = base .. " " .. counter
+      end
+      gpu_descs_table[properties["device.name"]] = d
     end
 
     d = d or properties["device.product.name"]
@@ -724,6 +756,7 @@ function prepareDevice(parent, id, obj_type, factory, properties)
   if cutils.parseBool (properties ["device.disabled"]) then
     log:notice ("ALSA card/device " .. properties ["device.name"] .. " disabled")
     device_names_table [properties ["device.name"]] = nil
+    gpu_descs_table [properties ["device.name"]] = nil
     return
   end
 
@@ -810,11 +843,13 @@ function createMonitor ()
     end
     local device_name = device.properties["device.name"]
     device_names_table[device_name] = nil
+    gpu_descs_table[device_name] = nil
     device_recovery_table[device_name] = nil
   end)
 
   -- reset the name tables to make sure names are recycled
   device_names_table = {}
+  gpu_descs_table = {}
   node_names_table = {}
   id_name_table = {}
   pending_nodes_table = {}
