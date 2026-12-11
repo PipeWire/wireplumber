@@ -15,6 +15,7 @@ log = Log.open_topic ("s-linking.mpris")
 mpris = Plugin.find ("mpris")
 
 RESCAN_DELAY_MSEC = 1000
+ROUTE_UNAVAILABLE_DELAY_MSEC = 1000
 
 function initializeState ()
   -- Delaying rescan while pausing players
@@ -202,7 +203,7 @@ function getLinkedClients (source, node_id)
 end
 
 -- Pause the media players of clients that were linked to a node
-function pausePlayers (source, client_ids, node_id, stream)
+function pausePlayers (source, client_ids, node_id, subject)
   local players = mpris:call ("get-players")
   if next(players) == nil then
     return
@@ -221,7 +222,7 @@ function pausePlayers (source, client_ids, node_id, stream)
       goto next
     end
 
-    log:debug (stream, string.format ("node %d removed: was linked to client %s (%s pid %s)",
+    log:debug (subject, string.format ("node %d: was linked to client %s (%s pid %s)",
         node_id,
         tostring(client.properties ["application.name"]),
         tostring(client.properties ["application.id"]),
@@ -237,7 +238,7 @@ function pausePlayers (source, client_ids, node_id, stream)
           for _, key in ipairs(keys) do
             local pid = tonumber (client.properties [key])
             if pid ~= nil and mpris:call ("match-pid", player ["pid"], pid) then
-              log:debug (stream, string.format(".. match %s %u ~ %u", key, pid, player ["pid"]))
+              log:debug (subject, string.format(".. match %s %u ~ %u", key, pid, player ["pid"]))
               match = true
             end
           end
@@ -246,10 +247,10 @@ function pausePlayers (source, client_ids, node_id, stream)
         local instance_id = client.properties ["pipewire.access.portal.instance_id"]
         if instance_id == nil then
           -- Only new Pipewire versions have instance_id
-          log:debug (stream, string.format(".. match pipewire.access.portal.app_id = %s", player ["flatpak-app-id"]))
+          log:debug (subject, string.format(".. match pipewire.access.portal.app_id = %s", player ["flatpak-app-id"]))
           match = true
         elseif instance_id == player ["flatpak-instance-id"] then
-          log:debug (stream, string.format(".. match pipewire.access.portal.app_id = %s instance_id = %s",
+          log:debug (subject, string.format(".. match pipewire.access.portal.app_id = %s instance_id = %s",
               player ["flatpak-app-id"], player ["flatpak-instance-id"]))
           match = true
         end
@@ -265,7 +266,7 @@ function pausePlayers (source, client_ids, node_id, stream)
 
   -- handle players
   for bus_name in pairs(pause_players) do
-    log:info (stream, string.format("node %d removed: pausing linked media player %s",
+    log:info (subject, string.format("node %d: pausing linked media player %s",
         node_id, bus_name))
 
     local op = mpris:call ("pause", bus_name)
@@ -333,6 +334,54 @@ pause_hook = SimpleEventHook {
   end
 }
 
+-- Pause media applications playing to an output route that became
+-- unavailable, e.g. an unplugged headphone jack or a cable.
+route_hook = SimpleEventHook {
+  name = "linking/pause-mpris-unavailable-route",
+  after = "device/select-route",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "device-params-changed" },
+      Constraint { "event.subject.param-id", "=", "EnumRoute" },
+    },
+  },
+  execute = function (event)
+    local device = event:get_subject ()
+    local source = event:get_source ()
+    local node_om = source:call ("get-object-manager", "node")
+    local dev_info = dutils:get_device_info (device)
+    if not dev_info then
+      return
+    end
+
+    for _, ri in pairs (dev_info.route_infos) do
+      if ri.direction == "Output" and ri.active and
+          ri.prev_available == "yes" and ri.available == "no" then
+        log:debug (device, "route " .. ri.name .. " became unavailable")
+        local linked = {}
+        for _, card_device in ipairs (ri.devices) do
+          for node in node_om:iterate {
+              Constraint { "device.id", "=", tostring (device ["bound-id"]) },
+              Constraint { "card.profile.device", "=", tostring (card_device), type = "pw" },
+            } do
+            linked [node ["bound-id"]] = getLinkedClients (source, node ["bound-id"])
+          end
+        end
+        -- Ignore short drops, like when another HDMI port is plugged
+        Core.timeout_add (ROUTE_UNAVAILABLE_DELAY_MSEC, function ()
+          local now = dutils.find_route_info (dev_info, ri, false)
+          if now and now.available == "no" then
+            for node_id, client_ids in pairs (linked) do
+              pausePlayers (source, client_ids, node_id, device)
+            end
+          end
+          return false
+        end)
+      end
+    end
+  end
+}
+
 -- Do not perform rescans while we are pausing media players
 rescan_hook = SimpleEventHook {
   name = "linking/pause-mpris-disable-rescan",
@@ -364,11 +413,13 @@ function updateEnabled (source)
     initializeLinks (source)
     link_hook:register ()
     pause_hook:register ()
+    route_hook:register ()
     rescan_hook:register ()
     script_active = true
   elseif not enable and script_active then
     link_hook:remove ()
     pause_hook:remove ()
+    route_hook:remove ()
     rescan_hook:remove ()
     if need_rescan then
       source:call ("push-event", "rescan-for-linking", nil, nil)
