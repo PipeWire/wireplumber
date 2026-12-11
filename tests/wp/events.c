@@ -424,6 +424,42 @@ test_events_glob_deps (TestFixture *self, gconstpointer user_data)
   g_assert_true (hook_quit == self->hooks_executed->pdata [4]);
 }
 
+static void
+hook_unregister_self (WpEvent *event, WpEventHook **hook)
+{
+  g_autoptr (WpEventDispatcher) dispatcher = NULL;
+  g_object_get (*hook, "dispatcher", &dispatcher, NULL);
+  wp_event_dispatcher_unregister_hook (dispatcher, *hook);
+}
+
+static void
+test_events_unregister_during_dispatch (TestFixture *self, gconstpointer user_data)
+{
+  g_autoptr (WpEventDispatcher) dispatcher =
+      wp_event_dispatcher_get_instance (self->base.core);
+  g_autoptr (WpEventHook) hook = NULL;
+  g_autoptr (WpEventHook) hook_quit_h = NULL;
+
+  hook = wp_simple_event_hook_new ("hook-a", NULL, NULL,
+    g_cclosure_new ((GCallback) hook_unregister_self, &hook, NULL));
+  hook_quit_h = wp_simple_event_hook_new ("hook-quit", NULL,
+    (const gchar *[]) { "hook-a", NULL },
+    g_cclosure_new ((GCallback) hook_quit, self, NULL));
+
+  WpEventHook *hooks[] = { hook, hook_quit_h };
+  for (guint i = 0; i < G_N_ELEMENTS (hooks); i++) {
+    wp_interest_event_hook_add_interest (WP_INTEREST_EVENT_HOOK (hooks[i]),
+      WP_CONSTRAINT_TYPE_PW_PROPERTY, "event.type", "=s", "type1", NULL);
+    wp_event_dispatcher_register_hook (dispatcher, hooks[i]);
+  }
+
+  wp_event_dispatcher_push_event (dispatcher,
+      wp_event_new ("type1", 10, NULL, NULL, NULL));
+  g_main_loop_run (self->base.loop);
+  g_assert_cmpint (self->hooks_executed->len, ==, 1);
+  g_assert_true (hook_quit == self->hooks_executed->pdata [0]);
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -438,6 +474,8 @@ main (gint argc, gchar *argv[])
     test_events_setup, test_events_async_hook, test_events_teardown);
   g_test_add ("/wp/events/glob_deps", TestFixture, NULL,
     test_events_setup, test_events_glob_deps, test_events_teardown);
+  g_test_add ("/wp/events/unregister_during_dispatch", TestFixture, NULL,
+    test_events_setup, test_events_unregister_during_dispatch, test_events_teardown);
 
   return g_test_run ();
 }

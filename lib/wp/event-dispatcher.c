@@ -189,6 +189,7 @@ sort_hooks (GPtrArray *hooks)
 typedef struct _EventData EventData;
 struct _EventData
 {
+  GWeakRef dispatcher;
   WpEvent *event;
   WpIterator *hooks_iter;
   WpEventHook *current_hook_in_async;
@@ -196,10 +197,11 @@ struct _EventData
 };
 
 static inline EventData *
-event_data_new (WpEvent * event)
+event_data_new (WpEventDispatcher * dispatcher, WpEvent * event)
 {
   static gint64 seqn = 0;
   EventData *event_data = g_new0 (EventData, 1);
+  g_weak_ref_init (&event_data->dispatcher, dispatcher);
   event_data->event = wp_event_ref (event);
   event_data->hooks_iter = wp_event_new_hooks_iterator (event);
   event_data->seq = seqn++;
@@ -209,6 +211,7 @@ event_data_new (WpEvent * event)
 static void
 event_data_free (EventData * self)
 {
+  g_weak_ref_clear (&self->dispatcher);
   g_clear_pointer (&self->event, wp_event_unref);
   g_clear_pointer (&self->hooks_iter, wp_iterator_unref);
   g_clear_object (&self->current_hook_in_async);
@@ -253,7 +256,7 @@ on_event_hook_done (WpEventHook * hook, GAsyncResult * res, EventData * data)
 {
   g_autoptr (GError) error = NULL;
   g_autoptr (WpEventDispatcher) dispatcher =
-      wp_event_hook_get_dispatcher (hook);
+      g_weak_ref_get (&data->dispatcher);
 
   g_assert (data->current_hook_in_async == hook);
 
@@ -262,7 +265,8 @@ on_event_hook_done (WpEventHook * hook, GAsyncResult * res, EventData * data)
     wp_notice_object (hook, "failed: %s", error->message);
 
   g_clear_object (&data->current_hook_in_async);
-  spa_system_eventfd_write (dispatcher->system, dispatcher->eventfd, 1);
+  if (dispatcher)
+    spa_system_eventfd_write (dispatcher->system, dispatcher->eventfd, 1);
 }
 
 static gboolean
@@ -437,7 +441,7 @@ wp_event_dispatcher_push_event (WpEventDispatcher * self, WpEvent * event)
   g_return_if_fail (event != NULL);
 
   if (wp_event_collect_hooks (event, self)) {
-    EventData *event_data = event_data_new (event);
+    EventData *event_data = event_data_new (self, event);
 
     self->events = g_list_insert_sorted (self->events, event_data,
         (GCompareFunc) event_cmp_func);
