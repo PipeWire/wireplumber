@@ -278,6 +278,16 @@ monitor:
         }
       ]
 
+.. describe:: api.alsa.dependency.path
+
+   An ALSA capture PCM that must be active while this node is running, such as
+   the IV feedback PCM of smart speaker amplifiers. If a node for that PCM
+   already exists, WirePlumber opens it while this node is running. Otherwise,
+   it creates a running capture node for it when this node starts running and
+   destroys it when this node stops.
+
+   :Type: string (example: ``"hw:0,1"``)
+
 .. describe:: audio.position
 
    The position of the channels. By default the number of channels and their
