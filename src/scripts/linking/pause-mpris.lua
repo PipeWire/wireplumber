@@ -182,6 +182,115 @@ link_hook = SimpleEventHook {
   end
 }
 
+-- Get the clients with streams linked to a node
+function getLinkedClients (source, node_id)
+  local stream_om = source:call ("get-object-manager", "stream")
+  local node_om = source:call ("get-object-manager", "node")
+  local node_group = getLinkedNodes (node_id, node_om)
+  local client_ids = {}
+
+  for output_stream in stream_om:iterate {
+      type = "Stream",
+      Constraint { "shape", "=", StreamShape.OUTPUT, type = "gobject" },
+    } do
+    if node_group [output_stream:get_node_bound_id ()] ~= nil then
+      client_ids [output_stream:get_property ("client.id")] = true
+    end
+  end
+
+  return client_ids
+end
+
+-- Pause the media players of clients that were linked to a node
+function pausePlayers (source, client_ids, node_id, stream)
+  local players = mpris:call ("get-players")
+  if next(players) == nil then
+    return
+  end
+
+  local client_om = source:call ("get-object-manager", "client")
+
+  -- find players to handle
+  local pause_players = {}
+
+  for client_id in pairs (client_ids) do
+    local client = client_om:lookup {
+      Constraint { "bound-id", "=", client_id, type = "gobject" }
+    }
+    if not client then
+      goto next
+    end
+
+    log:debug (stream, string.format ("node %d removed: was linked to client %s (%s pid %s)",
+        node_id,
+        tostring(client.properties ["application.name"]),
+        tostring(client.properties ["application.id"]),
+        tostring(client.properties ["application.process.id"])))
+
+    for _, player in ipairs(players) do
+      local match = false
+
+      if client.properties ["pipewire.access.portal.app_id"] == nil and player ["flatpak-app-id"] == nil then
+        -- assume non-flatpak apps serve audio from same or child process as MPRIS
+        if player ["pid"] ~= nil then
+          local keys = { "pipewire.sec.pid", "application.process.id" }
+          for _, key in ipairs(keys) do
+            local pid = tonumber (client.properties [key])
+            if pid ~= nil and mpris:call ("match-pid", player ["pid"], pid) then
+              log:debug (stream, string.format(".. match %s %u ~ %u", key, pid, player ["pid"]))
+              match = true
+            end
+          end
+        end
+      elseif client.properties ["pipewire.access.portal.app_id"] == player ["flatpak-app-id"] then
+        local instance_id = client.properties ["pipewire.access.portal.instance_id"]
+        if instance_id == nil then
+          -- Only new Pipewire versions have instance_id
+          log:debug (stream, string.format(".. match pipewire.access.portal.app_id = %s", player ["flatpak-app-id"]))
+          match = true
+        elseif instance_id == player ["flatpak-instance-id"] then
+          log:debug (stream, string.format(".. match pipewire.access.portal.app_id = %s instance_id = %s",
+              player ["flatpak-app-id"], player ["flatpak-instance-id"]))
+          match = true
+        end
+      end
+
+      if match then
+        pause_players [player ["name"]] = true
+      end
+    end
+
+    ::next::
+  end
+
+  -- handle players
+  for bus_name in pairs(pause_players) do
+    log:info (stream, string.format("node %d removed: pausing linked media player %s",
+        node_id, bus_name))
+
+    local op = mpris:call ("pause", bus_name)
+    if op ["result"] == 0 then
+      log:debug ("pause pending")
+      pending_ops = pending_ops + 1
+      op:connect("notify::result", function (op, pspec)
+          if pending_ops > 0 then
+            pending_ops = pending_ops - 1
+          end
+          log:debug (string.format("pause completed, res = %d, %d remaining",
+              op ["result"], pending_ops))
+          if pending_ops == 0 and need_rescan then
+            -- Some players respond to DBus before actually pausing output,
+            -- so add also a small delay
+            Core.timeout_add(RESCAN_DELAY_MSEC, function()
+                log:debug ("continue rescan")
+                source:call ("push-event", "rescan-for-linking", nil, nil)
+            end)
+          end
+      end)
+    end
+  end
+end
+
 -- Pause media applications associated with the streams linked to a sink to be removed
 pause_hook = SimpleEventHook {
   name = "linking/pause-mpris",
@@ -193,17 +302,8 @@ pause_hook = SimpleEventHook {
     },
   },
   execute = function (event)
-    local players = mpris:call ("get-players")
-    if next(players) == nil then
-      return
-    end
-
-    -- find clients to handle
     local stream = event:get_subject ()
     local source = event:get_source ()
-    local client_om = source:call ("get-object-manager", "client")
-    local stream_om = source:call ("get-object-manager", "stream")
-    local node_om = source:call ("get-object-manager", "node")
     local device_om = source:call ("get-object-manager", "device")
     -- A removed node is already unbound when its stream-removed event is
     -- dispatched, so get_node_bound_id() does not return its id anymore
@@ -229,97 +329,7 @@ pause_hook = SimpleEventHook {
       return
     end
 
-    local node_group = getLinkedNodes (node_id, node_om)
-    local client_ids = {}
-
-    for output_stream in stream_om:iterate {
-        type = "Stream",
-        Constraint { "shape", "=", StreamShape.OUTPUT, type = "gobject" },
-      } do
-      if node_group [output_stream:get_node_bound_id ()] ~= nil then
-        client_ids [output_stream:get_property ("client.id")] = true
-      end
-    end
-
-    -- find players to handle
-    local pause_players = {}
-
-    for client_id in pairs (client_ids) do
-      local client = client_om:lookup {
-        Constraint { "bound-id", "=", client_id, type = "gobject" }
-      }
-      if not client then
-        goto next
-      end
-
-      log:debug (stream, string.format ("node %d removed: was linked to client %s (%s pid %s)",
-          node_id,
-          tostring(client.properties ["application.name"]),
-          tostring(client.properties ["application.id"]),
-          tostring(client.properties ["application.process.id"])))
-
-      for _, player in ipairs(players) do
-        local match = false
-
-        if client.properties ["pipewire.access.portal.app_id"] == nil and player ["flatpak-app-id"] == nil then
-          -- assume non-flatpak apps serve audio from same or child process as MPRIS
-          if player ["pid"] ~= nil then
-            local keys = { "pipewire.sec.pid", "application.process.id" }
-            for _, key in ipairs(keys) do
-              local pid = tonumber (client.properties [key])
-              if pid ~= nil and mpris:call ("match-pid", player ["pid"], pid) then
-                log:debug (stream, string.format(".. match %s %u ~ %u", key, pid, player ["pid"]))
-                match = true
-              end
-            end
-          end
-        elseif client.properties ["pipewire.access.portal.app_id"] == player ["flatpak-app-id"] then
-          local instance_id = client.properties ["pipewire.access.portal.instance_id"]
-          if instance_id == nil then
-            -- Only new Pipewire versions have instance_id
-            log:debug (stream, string.format(".. match pipewire.access.portal.app_id = %s", player ["flatpak-app-id"]))
-            match = true
-          elseif instance_id == player ["flatpak-instance-id"] then
-            log:debug (stream, string.format(".. match pipewire.access.portal.app_id = %s instance_id = %s",
-                player ["flatpak-app-id"], player ["flatpak-instance-id"]))
-            match = true
-          end
-        end
-
-        if match then
-          pause_players [player ["name"]] = true
-        end
-      end
-
-      ::next::
-    end
-
-    -- handle players
-    for bus_name in pairs(pause_players) do
-      log:info (stream, string.format("node %d removed: pausing linked media player %s",
-          node_id, bus_name))
-
-      local op = mpris:call ("pause", bus_name)
-      if op ["result"] == 0 then
-        log:debug ("pause pending")
-        pending_ops = pending_ops + 1
-        op:connect("notify::result", function (op, pspec)
-            if pending_ops > 0 then
-              pending_ops = pending_ops - 1
-            end
-            log:debug (string.format("pause completed, res = %d, %d remaining",
-                op ["result"], pending_ops))
-            if pending_ops == 0 and need_rescan then
-              -- Some players respond to DBus before actually pausing output,
-              -- so add also a small delay
-              Core.timeout_add(RESCAN_DELAY_MSEC, function()
-                  log:debug ("continue rescan")
-                  source:call ("push-event", "rescan-for-linking", nil, nil)
-              end)
-            end
-        end)
-      end
-    end
+    pausePlayers (source, getLinkedClients (source, node_id), node_id, stream)
   end
 }
 
