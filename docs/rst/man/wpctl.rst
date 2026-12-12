@@ -142,7 +142,7 @@ Options:
     Treat ID as a process ID and affect all nodes associated with it
   **-l** *LIMIT*, **--limit** *LIMIT*
     Limit the final volume to this value (floating point, 1.0 = 100%).
-    Default value is 1.0, so to go over 100%, you mus use this option.
+    Default value is 1.0, so to go over 100%, you must use this option.
   **-s** *PORT_GROUP*, **--stream** *PORT_GROUP*
     Only set the volume of the audio stream with this port group
 
