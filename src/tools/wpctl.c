@@ -2529,10 +2529,16 @@ static gboolean
 clear_default_parse_positional (gint argc, gchar ** argv, GError **error)
 {
   if (argc >= 3) {
-    long id = strtol (argv[2], NULL, 10);
+    gchar *end;
+    long id = strtol (argv[2], &end, 10);
+    if (end == argv[2] || *end != '\0')
+      id = -1;
+    for (guint i = 0; i < G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES); i++)
+      if (g_strcmp0 (argv[2], DEFAULT_NODE_MEDIA_CLASSES[i]) == 0)
+        id = i;
     if (id < 0 || id >= (long)G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES)) {
       g_set_error (error, wpctl_error_domain_quark(), 0,
-          "The setting ID value must be between 0 and %zu inclusive",
+          "'%s' is not a media class, or a number between 0 and %zu", argv[2],
               G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES) - 1);
       return FALSE;
     }
@@ -3253,8 +3259,11 @@ static const struct subcommand {
   },
   {
     .name = "clear-default",
-    .positional_args = "[ID]",
-    .summary = "Clears the default configured node (no ID means 'all')",
+    .positional_args = "[MEDIA_CLASS]",
+    .summary =
+        "Clears the default configured node.\n"
+        "  Accepted values are Audio/Sink or 0, Audio/Source or 1, or Video/Source or 2.\n"
+        "  Passing no argument clears all three.",
     .description = NULL,
     .entries = { { NULL } },
     .parse_positional = clear_default_parse_positional,

@@ -247,21 +247,21 @@ Arguments:
 clear-default
 ^^^^^^^^^^^^^
 
-**wpctl clear-default** [*ID*]
+**wpctl clear-default** [*MEDIA_CLASS*]
 
-Clears the default configured node. If no ID is specified, clears all default
-nodes.
+Clears the default configured node. If no media class is specified, clears
+all default nodes.
 
 This forgets the current and all previous **set-default** selections of that
 kind, so that WirePlumber goes back to choosing the default node automatically,
 based on the ``priority.session`` property of each node. It is needed whenever
 a configured priority appears to have no effect, since a saved selection
-outranks any priority. The saved selections are listed in the "Default
-Configured Devices" section of **status**.
+outranks any priority. The saved selections are listed in the "Configured:"
+section of **status**.
 
 Arguments:
-  *ID* (optional)
-    Settings ID to clear (0-2 for Audio/Sink, Audio/Source, Video/Source).
+  *MEDIA_CLASS* (optional)
+    Audio/Sink or 0, Audio/Source or 1, or Video/Source or 2.
     If omitted, clears all defaults.
 
 settings
