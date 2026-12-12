@@ -57,7 +57,7 @@ Arguments:
 get-volume
 ^^^^^^^^^^
 
-**wpctl get-volume** *ID* [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*]
+**wpctl get-volume** *ID* [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*] [**-n**\|\ **--name**]
 
 Displays volume information about the audio streams of the specified node,
 including current volume level and mute state. If the node has several audio
@@ -66,34 +66,39 @@ identifiers only use the default stream.
 
 Arguments:
   *ID*
-    Node ID or special identifier (see `SPECIAL IDENTIFIERS`_)
+    Node ID, special identifier (see `SPECIAL IDENTIFIERS`_), or name (with
+    --name, see `NAMES`_)
 
 Options:
   **-s** *PORT_GROUP*, **--stream** *PORT_GROUP*
     Only display the volume of the audio stream with this port group
+  **-n**, **--name**
+    Treat *ID* as a node or device name
 
 inspect
 ^^^^^^^
 
-**wpctl inspect** *ID* [**-r**\|\ **--referenced**] [**-a**\|\ **--associated**]
+**wpctl inspect** *ID* [**-r**\|\ **--referenced**] [**-a**\|\ **--associated**] [**-n**\|\ **--name**]
 
 Displays detailed information about the specified object, including all
 properties and metadata.
 
 Arguments:
   *ID*
-    Object ID or special identifier
+    Object ID, special identifier, or node or device name (with --name)
 
 Options:
   **-r**, **--referenced**
     Show objects that are referenced in properties
   **-a**, **--associated**
     Show associated objects
+  **-n**, **--name**
+    Treat *ID* as a node or device name
 
 set-default
 ^^^^^^^^^^^
 
-**wpctl set-default** *ID* [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*]
+**wpctl set-default** *ID* [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*] [**-n**\|\ **--name**]
 
 Sets the streams of the specified device node to be the default targets of
 their kind (capture or playback) for new streams that require auto-connection.
@@ -108,25 +113,27 @@ priority-based selection that WirePlumber would otherwise make. Use
 
 Arguments:
   *ID*
-    Sink or source node ID
+    Sink or source node ID, or name (with --name)
 
 Options:
   **-s** *PORT_GROUP*, **--stream** *PORT_GROUP*
     Only set the stream with this port group as the default of its media
     class. If that stream cannot be linked, the first stream of the node that
     can be linked is used.
+  **-n**, **--name**
+    Treat *ID* as a node or device name
 
 set-volume
 ^^^^^^^^^^
 
-**wpctl set-volume** *ID* *VOL*\ [**%**]\ [**-**\|\ **+**] [**-p**\|\ **--pid**] [**-l** *LIMIT*\|\ **--limit** *LIMIT*] [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*]
+**wpctl set-volume** *ID* *VOL*\ [**%**]\ [**-**\|\ **+**] [**-p**\|\ **--pid**] [**-l** *LIMIT*\|\ **--limit** *LIMIT*] [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*] [**-n**\|\ **--name**]
 
 Sets the volume of each audio stream of the specified node. The special
 identifiers only set the volume of the default stream.
 
 Arguments:
   *ID*
-    Node ID, special identifier, or PID (with --pid)
+    Node ID, special identifier, name (with --name), or PID (with --pid)
   *VOL*\ [**%**]\ [**-**\|\ **+**]
     Volume specification:
 
@@ -145,6 +152,8 @@ Options:
     Default value is 1.0, so to go over 100%, you must use this option.
   **-s** *PORT_GROUP*, **--stream** *PORT_GROUP*
     Only set the volume of the audio stream with this port group
+  **-n**, **--name**
+    Treat *ID* as a node or device name
 
 Examples:
   Set volume to 50%: ``wpctl set-volume @DEFAULT_SINK@ 0.5``
@@ -158,14 +167,14 @@ Examples:
 set-mute
 ^^^^^^^^
 
-**wpctl set-mute** *ID* **1**\|\ **0**\|\ **toggle** [**-p**\|\ **--pid**] [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*]
+**wpctl set-mute** *ID* **1**\|\ **0**\|\ **toggle** [**-p**\|\ **--pid**] [**-s** *PORT_GROUP*\|\ **--stream** *PORT_GROUP*] [**-n**\|\ **--name**]
 
 Changes the mute state of each audio stream of the specified node. The special
 identifiers only change the mute state of the default stream.
 
 Arguments:
   *ID*
-    Node ID, special identifier, or PID (with --pid)
+    Node ID, special identifier, name (with --name), or PID (with --pid)
   **1**\|\ **0**\|\ **toggle**
     Mute state: 1 (mute), 0 (unmute), or toggle current state
 
@@ -174,11 +183,13 @@ Options:
     Treat ID as a process ID and affect all nodes associated with it
   **-s** *PORT_GROUP*, **--stream** *PORT_GROUP*
     Only change the mute state of the audio stream with this port group
+  **-n**, **--name**
+    Treat *ID* as a node or device name
 
 get-profile
 ^^^^^^^^^^^
 
-**wpctl get-profile** *DEVICE_ID*
+**wpctl get-profile** *DEVICE_ID* [**-n**\|\ **--name**]
 
 Shows the active profile and the available profiles of the specified PipeWire
 device. The output identifies the device by ID and description. The number on
@@ -188,25 +199,33 @@ separately.
 
 Arguments:
   *DEVICE_ID*
-    PipeWire device ID
+    PipeWire device ID, or name (with --name)
+
+Options:
+  **-n**, **--name**
+    Treat *DEVICE_ID* as a node or device name
 
 set-profile
 ^^^^^^^^^^^
 
-**wpctl set-profile** *ID* *INDEX*
+**wpctl set-profile** *ID* *INDEX* [**-n**\|\ **--name**]
 
 Sets the profile of the specified device to the given index.
 
 Arguments:
   *ID*
-    Device ID or special identifier
+    Device ID, special identifier, or name (with --name)
   *INDEX*
     Profile index displayed by **wpctl get-profile** *ID*
+
+Options:
+  **-n**, **--name**
+    Treat *ID* as a node or device name
 
 get-route
 ^^^^^^^^^
 
-**wpctl get-route** *DEVICE_OR_NODE_ID*
+**wpctl get-route** *DEVICE_OR_NODE_ID* [**-n**\|\ **--name**]
 
 Shows reported route assignments and enumerated route choices. With a device
 ID, it shows the complete route inventory, including the associated profile
@@ -227,22 +246,30 @@ separately.
 
 Arguments:
   *DEVICE_OR_NODE_ID*
-    PipeWire device or node ID, or a special node identifier (see
-    `SPECIAL IDENTIFIERS`_)
+    PipeWire device or node ID, a special node identifier (see
+    `SPECIAL IDENTIFIERS`_), or name (with --name, see `NAMES`_)
+
+Options:
+  **-n**, **--name**
+    Treat *DEVICE_OR_NODE_ID* as a node or device name
 
 set-route
 ^^^^^^^^^
 
-**wpctl set-route** *ID* *INDEX*
+**wpctl set-route** *ID* *INDEX* [**-n**\|\ **--name**]
 
 Sets the route of the specified device to the given index.
 
 Arguments:
   *ID*
-    Device node ID or special identifier
+    Device node ID, special identifier, or name (with --name)
   *INDEX*
     Route index displayed by **wpctl get-route** *ID* for the corresponding
     node. This is not a logical-device index.
+
+Options:
+  **-n**, **--name**
+    Treat *ID* as a node or device name
 
 clear-default
 ^^^^^^^^^^^^^
@@ -354,6 +381,14 @@ commonly used defaults:
   The current default video source (camera)
 
 These identifiers are resolved at runtime to the appropriate node IDs.
+
+NAMES
+-----
+
+With **-n**, **--name**, commands that take an *ID* take the name of a
+node or device instead. **wpctl status --name** lists the names next to their
+corresponding IDs, and **wpctl inspect** *ID* shows them as ``node.name`` or
+``device.name``. Unlike IDs, names stay the same when PipeWire is restarted.
 
 EXIT STATUS
 -----------
