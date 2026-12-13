@@ -163,7 +163,7 @@ async_quit (WpConnection * connection, GAsyncResult *res, WpCtl * self)
 #define DEFAULT_AUDIO_SOURCE_ID ((guint64)1 << 33)
 #define DEFAULT_VIDEO_SOURCE_ID ((guint64)1 << 34)
 
-/* a node or device name given with --name, looked up after connecting */
+/* an object name given with --name, looked up after connecting */
 static struct {
   gboolean is_name;
   gchar *name;
@@ -3105,7 +3105,7 @@ reset_run (WpCtl * self)
 
 #define NAME_ENTRY \
   { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE, &id_name.is_name, \
-    "Treats ID as a node or device name", NULL }
+    "Treats ID as an object name", NULL }
 
 static const struct subcommand {
   /* the name to match on the command line */
@@ -3420,7 +3420,7 @@ on_om_installed (WpObjectManager * om, GAsyncResult * res, WpCtl * ctl)
         count_named (om, WP_TYPE_DEVICE, "device.name", &id);
     if (n != 1) {
       fprintf (stderr, n ? "Several objects are named '%s', use an ID\n" :
-          "No node or device named '%s'\n", id_name.name);
+          "No object named '%s'\n", id_name.name);
       ctl->exit_code = 3;
       g_main_loop_quit (ctl->loop);
       return;
