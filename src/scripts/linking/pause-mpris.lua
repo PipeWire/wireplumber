@@ -22,6 +22,9 @@ function initializeState ()
   pending_ops = 0
   need_rescan = false
 
+  -- Pending pauses of unavailable routes: route_timeouts [key] = source
+  route_timeouts = {}
+
   -- Links between nodes: links_in [in_node_id] = { out_node_id, ... }
   links_in = {}
   links_initialized = false
@@ -355,6 +358,12 @@ route_hook = SimpleEventHook {
     end
 
     for _, ri in pairs (dev_info.route_infos) do
+      local key = device.properties ["object.serial"] .. ":" .. ri.index
+      if ri.available ~= ri.prev_available and route_timeouts [key] then
+        route_timeouts [key]:destroy ()
+        route_timeouts [key] = nil
+      end
+
       if ri.direction == "Output" and ri.active and
           ri.prev_available == "yes" and ri.available == "no" then
         log:debug (device, "route " .. ri.name .. " became unavailable")
@@ -368,7 +377,8 @@ route_hook = SimpleEventHook {
           end
         end
         -- Ignore short drops, like when another HDMI port is plugged
-        Core.timeout_add (ROUTE_UNAVAILABLE_DELAY_MSEC, function ()
+        route_timeouts [key] = Core.timeout_add (ROUTE_UNAVAILABLE_DELAY_MSEC, function ()
+          route_timeouts [key] = nil
           local now = dutils.find_route_info (dev_info, ri, false)
           if now and now.available == "no" then
             for node_id, client_ids in pairs (linked) do
@@ -421,6 +431,9 @@ function updateEnabled (source)
     pause_hook:remove ()
     route_hook:remove ()
     rescan_hook:remove ()
+    for _, timeout in pairs (route_timeouts) do
+      timeout:destroy ()
+    end
     if need_rescan then
       source:call ("push-event", "rescan-for-linking", nil, nil)
     end
