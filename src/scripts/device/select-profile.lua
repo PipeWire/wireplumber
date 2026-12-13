@@ -43,6 +43,24 @@ SimpleEventHook {
   end
 }:register()
 
+-- a jack (un)plug does not change EnumProfile if another route (e.g. HDMI)
+-- keeps the profile available, so re-select the profile on EnumRoute changes
+SimpleEventHook {
+  name = "device/select-profile-on-device-enumroute-changed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "device-params-changed" },
+      Constraint { "event.subject.param-id", "=", "EnumRoute" },
+      Constraint { "device.api", "=", "alsa" },
+    },
+  },
+  execute = function (event)
+    local source = event:get_source ()
+    local device = event:get_subject ()
+    source:call ("push-event", "select-profile", device, nil)
+  end
+}:register()
+
 Settings.subscribe ("bluetooth.profile-preference", function ()
   source = source or Plugin.find ("standard-event-source")
   local device_om = source:call ("get-object-manager", "device")
