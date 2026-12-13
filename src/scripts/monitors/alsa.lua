@@ -63,9 +63,9 @@ end
 
 ENCODER_NAMES = { ac3 = "AC-3", dts = "DTS" }
 
-function hdmiUCMChannelSuffix (profile, properties)
-  -- This makes sure channels are only added when using UCM as ACP already has them
-  if not profile:find("HDMI%d?: ") then
+function channelSuffix (profile, properties)
+  if not profile:find("HDMI%d?: ") and
+      not nonempty(properties["device.route.description"]) then
     return ""
   end
 
@@ -98,6 +98,9 @@ function buildNodeDescription (dev_props, properties, dev, subdev,
   local name = nonempty(properties["api.alsa.pcm.name"]) or
                nonempty(properties["api.alsa.pcm.id"]) or dev
 
+  -- ACP sets this on HDMI and encoder nodes, where it is more useful
+  profile_desc = nonempty(properties["device.route.description"]) or
+      profile_desc
   if profile_desc then
     desc = desc .. " " .. profile_desc
 
@@ -106,8 +109,8 @@ function buildNodeDescription (dev_props, properties, dev, subdev,
     if product then
       desc = desc .. " [" .. product .. "]"
     end
-    -- When using UCM, number of channels is not included, so add it
-    desc = desc .. hdmiUCMChannelSuffix(profile, properties)
+    -- UCM device desriptions and ACP port descriptions lack channels
+    desc = desc .. channelSuffix(profile, properties)
   elseif subdev ~= "0" then
     desc = desc .. " (" .. name .. " " .. subdev .. ")"
   elseif dev ~= "0" then
