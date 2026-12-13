@@ -61,8 +61,6 @@ function hdmiProductName (profile, properties, dev_props)
   end
 end
 
-ENCODER_NAMES = { ac3 = "AC-3", dts = "DTS" }
-
 function channelSuffix (profile, properties)
   if not profile:find("HDMI%d?: ") and
       not nonempty(properties["device.route.description"]) then
@@ -74,22 +72,30 @@ function channelSuffix (profile, properties)
     return ""
   end
 
-  local encoder = ENCODER_NAMES[properties["iec958.encoder"]]
-  local prefix = encoder and encoder .. " " or ""
+  -- %s is the channel mapping, so in practice mostly either "5.1" or "7.1"
+  local encoder = properties["iec958.encoder"]
+  local stereo, surround
+  if encoder == "ac3" then
+    stereo = I18n.gettext("AC-3 Stereo")
+    surround = I18n.gettext("AC-3 %s Surround")
+  elseif encoder == "dts" then
+    stereo = I18n.gettext("DTS Stereo")
+    surround = I18n.gettext("DTS %s Surround")
+  else
+    stereo = I18n.gettext("Stereo")
+    surround = I18n.gettext("%s Surround")
+  end
 
   if channels == 1 then
-    return " (Mono)"
+    return " (" .. I18n.gettext("Mono") .. ")"
   elseif channels == 2 then
-    return " (" .. prefix .. "Stereo)"
+    return " (" .. stereo .. ")"
   end
 
-  -- There can be more than one subwoofer, accounting for that
-  local lfe_count = 0
-  for _ in (properties["audio.position"] or ""):gmatch("LFE") do
-    lfe_count = lfe_count + 1
-  end
-  return " (" .. prefix .. (channels - lfe_count) .. "." .. lfe_count ..
-      " Surround)"
+  -- There can be more than one subwoofer
+  local _, lfe = (properties["audio.position"] or ""):gsub("LFE", "")
+  local layout = (channels - lfe) .. "." .. lfe
+  return " (" .. string.format(surround, layout) .. ")"
 end
 
 function buildNodeDescription (dev_props, properties, dev, subdev,
@@ -109,7 +115,7 @@ function buildNodeDescription (dev_props, properties, dev, subdev,
     if product then
       desc = desc .. " [" .. product .. "]"
     end
-    -- UCM device desriptions and ACP port descriptions lack channels
+    -- UCM device descriptions and ACP port descriptions lack channels
     desc = desc .. channelSuffix(profile, properties)
   elseif subdev ~= "0" then
     desc = desc .. " (" .. name .. " " .. subdev .. ")"
