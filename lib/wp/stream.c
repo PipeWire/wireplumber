@@ -1769,6 +1769,7 @@ update_audio_enum_port_config_format_info (WpAudioStream *self,
     const gchar *port_group = NULL;
     g_autoptr (WpSpaPod) format = NULL;
     g_autoptr (WpSpaPod) internal_format = NULL;
+    g_autoptr (WpSpaPod) channels = NULL;
     guint32 msubtype = 0;
 
     if (!wp_spa_pod_is_object (param) ||
@@ -1788,6 +1789,15 @@ update_audio_enum_port_config_format_info (WpAudioStream *self,
     if ((WpDirection) dir != stream_dir ||
         g_strcmp0 (stream_port_group, port_group) != 0)
       continue;
+
+    /* a raw format without channels means the converter takes any raw
+       format, so use internalFormat instead */
+    if (format && wp_spa_pod_get_object (format, NULL,
+            "mediaSubtype", "I", &msubtype,
+            "channels", "?P", &channels,
+            NULL) &&
+        msubtype == SPA_MEDIA_SUBTYPE_raw && !channels)
+      g_clear_pointer (&format, wp_spa_pod_unref);
 
     /* format is what the converter takes for DSP and convert modes, while
        internalFormat is the stream's own format, used for passthrough */
@@ -1941,6 +1951,17 @@ audio_stream_enum_port_config_on_changed (WpAudioStream *self)
       g_object_ref (self));
 }
 
+static gboolean
+node_has_readable_param (WpNode *node, const gchar *param_name)
+{
+  g_autoptr (GVariant) info =
+      wp_pipewire_object_get_param_info (WP_PIPEWIRE_OBJECT (node));
+  const gchar *flags = NULL;
+
+  return info && g_variant_lookup (info, param_name, "&s", &flags) &&
+      strchr (flags, 'r') != NULL;
+}
+
 static void
 on_audio_node_enum_format_changed (WpPipewireObject *po, GAsyncResult *res,
     WpStream *s)
@@ -1970,13 +1991,56 @@ on_audio_node_enum_format_changed (WpPipewireObject *po, GAsyncResult *res,
 }
 
 static void
+on_audio_node_enum_port_config_format_changed (WpPipewireObject *po,
+    GAsyncResult *res, WpStream *s)
+{
+  g_autoptr (WpAudioStream) self = WP_AUDIO_STREAM (s);
+  g_autoptr (WpIterator) it = NULL;
+  g_autoptr (GError) err = NULL;
+
+  /* Check for errors */
+  it = wp_pipewire_object_enum_params_finish (po, res, &err);
+  if (!it) {
+    audio_stream_notify_ports_error (self,
+        "failed to enum EnumPortConfig on params changed");
+    return;
+  }
+
+  wp_debug_object (self, "enum EnumPortConfig finished on params changed");
+
+  /* Update the formats, falling back to EnumFormat if there are none */
+  if (!update_audio_enum_port_config_format_info (self, it)) {
+    if (node_has_readable_param (WP_NODE (po), "EnumFormat")) {
+      wp_debug_object (self, "enumerating EnumFormat params on changed...");
+      wp_pipewire_object_enum_params (po, "EnumFormat", NULL, NULL,
+          (GAsyncReadyCallback) on_audio_node_enum_format_changed,
+          g_object_ref (self));
+      return;
+    }
+    audio_stream_notify_ports_error (self,
+        "no audio format found on params changed");
+    return;
+  }
+
+  audio_stream_enum_port_config_on_changed (self);
+}
+
+static void
 on_audio_node_params_changed (WpNode * node, const gchar *param_name,
     WpAudioStream *self)
 {
   wp_debug_object (self, "param %s changed", param_name);
 
-  /* Only handle EnumFormat and PortConfig changes */
-  if (g_str_equal (param_name, "EnumFormat")) {
+  /* Only handle EnumPortConfig, EnumFormat and PortConfig changes */
+  if ((g_str_equal (param_name, "EnumPortConfig") ||
+       g_str_equal (param_name, "EnumFormat")) &&
+      node_has_readable_param (node, "EnumPortConfig")) {
+    wp_debug_object (self, "enumerating EnumPortConfig params on changed...");
+    wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node),
+        "EnumPortConfig", NULL, NULL,
+        (GAsyncReadyCallback) on_audio_node_enum_port_config_format_changed,
+        g_object_ref (self));
+  } else if (g_str_equal (param_name, "EnumFormat")) {
     wp_debug_object (self, "enumerating EnumFormat params on changed...");
     wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node), "EnumFormat",
         NULL, NULL, (GAsyncReadyCallback) on_audio_node_enum_format_changed,
@@ -2091,7 +2155,15 @@ on_audio_stream_enum_port_config_format_done (WpPipewireObject *po,
 
   wp_debug_object (self, "enum EnumPortConfig finished on activation");
 
+  /* Update the formats, falling back to EnumFormat if there are none */
   if (!update_audio_enum_port_config_format_info (self, it)) {
+    if (node_has_readable_param (WP_NODE (po), "EnumFormat")) {
+      wp_debug_object (self, "enumerating EnumFormat params on activation...");
+      wp_pipewire_object_enum_params (po, "EnumFormat", NULL, NULL,
+          (GAsyncReadyCallback) on_audio_stream_enum_format_done,
+          g_object_ref (transition));
+      return;
+    }
     wp_transition_return_error (transition, g_error_new (
         WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
         "no audio format found on activation"));
@@ -2101,17 +2173,6 @@ on_audio_stream_enum_port_config_format_done (WpPipewireObject *po,
   wp_info_object (self, "EnumPortConfig formats update on activation");
 
   audio_stream_enum_port_config_on_activation (self, transition);
-}
-
-static gboolean
-node_has_readable_param (WpNode *node, const gchar *param_name)
-{
-  g_autoptr (GVariant) info =
-      wp_pipewire_object_get_param_info (WP_PIPEWIRE_OBJECT (node));
-  const gchar *flags = NULL;
-
-  return info && g_variant_lookup (info, param_name, "&s", &flags) &&
-      strchr (flags, 'r') != NULL;
 }
 
 static void
@@ -2137,20 +2198,20 @@ wp_audio_stream_enable_active (WpStream *stream, WpTransition *transition)
   self->error_sigid = g_signal_connect_object (node,
       "error", (GCallback) on_audio_node_error, self, 0);
 
-  /* Enum EnumFormat to see what formats the stream supports. A node with
-   * several streams has no EnumFormat; it advertises the formats of each
-   * stream in its EnumPortConfig params instead */
-  if (node_has_readable_param (node, "EnumFormat")) {
-    wp_debug_object (self, "enumerating EnumFormat params on activation...");
-    wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node), "EnumFormat",
-        NULL, NULL, (GAsyncReadyCallback) on_audio_stream_enum_format_done,
-        g_object_ref (transition));
-  } else {
+  /* Enum EnumPortConfig to see what formats the stream supports, since its
+   * format can differ from the EnumFormat of the node, which is only used if
+   * EnumPortConfig has no formats */
+  if (node_has_readable_param (node, "EnumPortConfig")) {
     wp_debug_object (self,
         "enumerating EnumPortConfig params on activation...");
     wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node),
         "EnumPortConfig", NULL, NULL,
         (GAsyncReadyCallback) on_audio_stream_enum_port_config_format_done,
+        g_object_ref (transition));
+  } else {
+    wp_debug_object (self, "enumerating EnumFormat params on activation...");
+    wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node), "EnumFormat",
+        NULL, NULL, (GAsyncReadyCallback) on_audio_stream_enum_format_done,
         g_object_ref (transition));
   }
 }
