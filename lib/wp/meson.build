@@ -43,6 +43,7 @@ wp_lib_sources = files(
   'stream-link.c',
   'stream-manager.c',
   'stream-link-manager.c',
+  'default-streams.c',
   'transition.c',
   'wp.c',
 )
@@ -91,6 +92,7 @@ wp_lib_headers = files(
   'stream-link.h',
   'stream-manager.h',
   'stream-link-manager.h',
+  'default-streams.h',
   'transition.h',
   'wp.h',
   'factory.h',

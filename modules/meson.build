@@ -22,16 +22,6 @@ shared_library(
   dependencies : [wp_dep],
 )
 
-shared_library(
-  'wireplumber-module-default-streams-api',
-  [
-    'module-default-streams-api.c',
-  ],
-  install : true,
-  install_dir : wireplumber_module_dir,
-  dependencies : [wp_dep, pipewire_dep],
-)
-
 subdir('module-reserve-device')
 shared_library(
   'wireplumber-module-reserve-device',

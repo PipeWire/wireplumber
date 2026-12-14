@@ -6,16 +6,17 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include <wp/wp.h>
 #include <pipewire/keys.h>
 
-WP_DEFINE_LOCAL_LOG_TOPIC ("m-default-streams-api")
+#include "default-streams.h"
+#include "object-manager.h"
+#include "metadata.h"
+#include "spa-json.h"
+#include "connection.h"
+#include "log.h"
+#include "core.h"
 
-/*
- * Module Provides the APIs to query the default device streams. Module looks at
- * the default metadata to know the default devices, which are given as the
- * name of the node and the port group of the stream.
- */
+WP_DEFINE_LOCAL_LOG_TOPIC ("wp-default-streams")
 
 enum {
   AUDIO_SINK,
@@ -42,7 +43,6 @@ static const gchar * DEFAULT_CONFIG_KEY[N_DEFAULT_STREAMS] = {
   [VIDEO_SOURCE] = "default.configured.video.source",
 };
 
-
 typedef struct _WpDefaultStream WpDefaultStream;
 struct _WpDefaultStream
 {
@@ -52,7 +52,37 @@ struct _WpDefaultStream
   gchar *config_stream_name;
 };
 
-struct _WpDefaultStreamsApi
+/* WpDefaultStreams */
+
+/*! \defgroup wpdefaultstreams WpDefaultStreams */
+/*!
+ * \struct WpDefaultStreams
+ *
+ * WpDefaultStreams tracks the default and the configured default
+ * streams of each media class ("Audio/Sink", "Audio/Source" and
+ * "Video/Source"). It reads them from the "default" metadata, where each
+ * default is stored as the name of a node and the port group of the stream.
+ *
+ * When activated with the WP_PLUGIN_FEATURE_ENABLED feature,
+ * the object starts watching the "default" metadata and the streams.
+ *
+ * \gsignals
+ *
+ * \par changed
+ * \parblock
+ * \code
+ * void
+ * changed_callback (WpDefaultStreams * self,
+ *                   gpointer user_data)
+ * \endcode
+ * Emitted when any of the default streams changes, after a round trip with
+ * the PipeWire server.
+ *
+ * Flags: G_SIGNAL_RUN_LAST
+ * \endparblock
+ */
+
+struct _WpDefaultStreams
 {
   WpPlugin parent;
 
@@ -61,28 +91,22 @@ struct _WpDefaultStreamsApi
 };
 
 enum {
-  ACTION_GET_DEFAULT_STREAM,
-  ACTION_GET_DEFAULT_CONFIGURED_NODE_NAME,
-  ACTION_GET_DEFAULT_CONFIGURED_STREAM_NAME,
-  ACTION_SET_DEFAULT_CONFIGURED_STREAM,
   SIGNAL_CHANGED,
   N_SIGNALS
 };
 
 static guint signals[N_SIGNALS] = {0};
 
-G_DECLARE_FINAL_TYPE (WpDefaultStreamsApi, wp_default_streams_api,
-                      WP, DEFAULT_STREAMS_API, WpPlugin)
-G_DEFINE_TYPE (WpDefaultStreamsApi, wp_default_streams_api, WP_TYPE_PLUGIN)
+G_DEFINE_TYPE (WpDefaultStreams, wp_default_streams, WP_TYPE_PLUGIN)
 
 static void
-wp_default_streams_api_init (WpDefaultStreamsApi * self)
+wp_default_streams_init (WpDefaultStreams * self)
 {
 }
 
 static void
 sync_changed_notification (WpConnection * connection, GAsyncResult * res,
-    WpDefaultStreamsApi * self)
+    WpDefaultStreams * self)
 {
   g_autoptr (GError) error = NULL;
   if (wp_connection_sync_finish (connection, res, &error) < 0) {
@@ -91,11 +115,10 @@ sync_changed_notification (WpConnection * connection, GAsyncResult * res,
   }
 
   g_signal_emit (self, signals[SIGNAL_CHANGED], 0);
-  return;
 }
 
 static void
-schedule_changed_notification (WpDefaultStreamsApi *self)
+schedule_changed_notification (WpDefaultStreams *self)
 {
   g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
   g_return_if_fail (core);
@@ -108,7 +131,7 @@ static void
 on_metadata_changed (WpMetadata *m, guint32 subject,
     const gchar *key, const gchar *type, const gchar *value, gpointer d)
 {
-  WpDefaultStreamsApi * self = WP_DEFAULT_STREAMS_API (d);
+  WpDefaultStreams * self = WP_DEFAULT_STREAMS (d);
   gchar *new_value = NULL;
   gchar *new_stream = NULL;
 
@@ -158,7 +181,7 @@ on_metadata_changed (WpMetadata *m, guint32 subject,
 
 static void
 on_metadata_added (WpObjectManager *om, WpObject *obj,
-    WpDefaultStreamsApi * self)
+    WpDefaultStreams * self)
 {
   if (WP_IS_METADATA (obj)) {
     g_autoptr (WpIterator) it = wp_metadata_new_iterator (WP_METADATA (obj), 0);
@@ -178,11 +201,35 @@ on_metadata_added (WpObjectManager *om, WpObject *obj,
   }
 }
 
+/* the metadata proxy is shared with other object managers, so it can still
+   emit "changed" after the object manager is dropped */
+static void
+clear_state (WpDefaultStreams * self)
+{
+  if (self->om) {
+    g_autoptr (WpIterator) it = wp_object_manager_new_filtered_iterator (
+        self->om, WP_TYPE_METADATA, NULL);
+    g_auto (GValue) val = G_VALUE_INIT;
+
+    for (; wp_iterator_next (it, &val); g_value_unset (&val))
+      g_signal_handlers_disconnect_by_func (g_value_get_object (&val),
+          G_CALLBACK (on_metadata_changed), self);
+  }
+  g_clear_object (&self->om);
+
+  for (guint i = 0; i < N_DEFAULT_STREAMS; i++) {
+    g_clear_pointer (&self->defaults[i].node_name, g_free);
+    g_clear_pointer (&self->defaults[i].stream_name, g_free);
+    g_clear_pointer (&self->defaults[i].config_node_name, g_free);
+    g_clear_pointer (&self->defaults[i].config_stream_name, g_free);
+  }
+}
+
 static void
 on_om_installed (WpObjectManager * om, GAsyncResult * res, gpointer d)
 {
   g_autoptr (WpTransition) transition = WP_TRANSITION (d);
-  WpDefaultStreamsApi * self = wp_transition_get_source_object (transition);
+  WpDefaultStreams * self = wp_transition_get_source_object (transition);
   g_autoptr (GError) error = NULL;
 
   /* ignore an object manager that was dropped while installing */
@@ -190,6 +237,8 @@ on_om_installed (WpObjectManager * om, GAsyncResult * res, gpointer d)
     return;
 
   if (!wp_object_activate_finish (WP_OBJECT (om), res, &error)) {
+    /* disable() only runs while enabled, so clean up here */
+    clear_state (self);
     wp_transition_return_error (transition, g_steal_pointer (&error));
     return;
   }
@@ -198,17 +247,18 @@ on_om_installed (WpObjectManager * om, GAsyncResult * res, gpointer d)
 }
 
 static void
-wp_default_streams_api_enable (WpPlugin * plugin, WpTransition * transition)
+wp_default_streams_enable (WpPlugin * plugin, WpTransition * transition)
 {
-  WpDefaultStreamsApi * self = WP_DEFAULT_STREAMS_API (plugin);
-  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (plugin));
-  g_return_if_fail (core);
+  WpDefaultStreams * self = WP_DEFAULT_STREAMS (plugin);
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
 
-  /* Create the metadata object manager */
+  g_return_if_fail (self->om == NULL);
+
+  /* Create the metadata and streams object manager */
   self->om = wp_object_manager_new (core);
   wp_object_manager_add_interest (self->om, WP_TYPE_METADATA,
-      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", "default",
-      NULL);
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s",
+      "default", NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
   wp_object_manager_request_object_features (self->om,
       WP_TYPE_METADATA, WP_OBJECT_FEATURES_ALL);
@@ -220,17 +270,22 @@ wp_default_streams_api_enable (WpPlugin * plugin, WpTransition * transition)
 }
 
 static void
-wp_default_streams_api_disable (WpPlugin * plugin)
+wp_default_streams_disable (WpPlugin * plugin)
 {
-  WpDefaultStreamsApi * self = WP_DEFAULT_STREAMS_API (plugin);
+  clear_state (WP_DEFAULT_STREAMS (plugin));
+}
 
-  for (guint i = 0; i < N_DEFAULT_STREAMS; i++) {
-    g_clear_pointer (&self->defaults[i].node_name, g_free);
-    g_clear_pointer (&self->defaults[i].stream_name, g_free);
-    g_clear_pointer (&self->defaults[i].config_node_name, g_free);
-    g_clear_pointer (&self->defaults[i].config_stream_name, g_free);
-  }
-  g_clear_object (&self->om);
+static void
+wp_default_streams_class_init (WpDefaultStreamsClass * klass)
+{
+  WpPluginClass *plugin_class = (WpPluginClass *) klass;
+
+  plugin_class->enable = wp_default_streams_enable;
+  plugin_class->disable = wp_default_streams_disable;
+
+  signals[SIGNAL_CHANGED] = g_signal_new (
+      "changed", G_TYPE_FROM_CLASS (klass),
+      G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static gint
@@ -258,18 +313,32 @@ is_default_shape (gint i, WpStreamShape shape)
   }
 }
 
-/* Gets the stream of the default node with the default port group, or the
- * first stream of the default node if there is no such stream */
-static WpStream *
-wp_default_streams_api_get_default_stream (WpDefaultStreamsApi * self,
-    const gchar * media_class)
+/*!
+ * \brief Gets the default stream of the given media class
+ *
+ * This is the stream of the default node that has the default port group, or
+ * the first stream of the default node if there is no such stream.
+ *
+ * \ingroup wpdefaultstreams
+ * \since 0.6.0
+ * \param self the default streams object
+ * \param media_class the media class: "Audio/Sink", "Audio/Source" or
+ *    "Video/Source"
+ * \returns (transfer full) (nullable): the default stream, or NULL if there
+ *    is none
+ */
+WpStream *
+wp_default_streams_get_stream (WpDefaultStreams *self, const gchar *media_class)
 {
-  gint i = get_default_index (media_class);
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
   WpStream *fallback = NULL;
+  gint i;
 
-  if (i == -1 || !self->defaults[i].node_name)
+  g_return_val_if_fail (WP_IS_DEFAULT_STREAMS (self), NULL);
+
+  i = get_default_index (media_class);
+  if (i == -1 || !self->om || !self->defaults[i].node_name)
     return NULL;
 
   it = wp_object_manager_new_filtered_iterator (self->om,
@@ -297,111 +366,86 @@ wp_default_streams_api_get_default_stream (WpDefaultStreamsApi * self,
   return fallback;
 }
 
-static gchar *
-wp_default_streams_api_get_default_configured_node_name (
-    WpDefaultStreamsApi * self, const gchar * media_class)
+/*!
+ * \brief Gets the configured default stream of the given media class
+ * \ingroup wpdefaultstreams
+ * \since 0.6.0
+ * \param self the default streams object
+ * \param media_class the media class: "Audio/Sink", "Audio/Source" or
+ *    "Video/Source"
+ * \param node_name (out) (optional) (transfer none): the node name of the
+ *    configured default stream
+ * \param stream_name (out) (optional) (transfer none) (nullable): the name
+ *    (port group) of the configured default stream, or NULL if it has none
+ * \returns TRUE if there is a configured default stream, FALSE otherwise; the
+ *    output parameters are only set when TRUE is returned
+ */
+gboolean
+wp_default_streams_get_configured_stream (WpDefaultStreams *self,
+    const gchar *media_class, const gchar **node_name,
+    const gchar **stream_name)
 {
-  for (gint i = 0; i < N_DEFAULT_STREAMS; i++)
-    if (!g_strcmp0 (media_class, DEFAULT_TYPE_STR[i]) &&
-        self->defaults[i].config_node_name)
-      return g_strdup (self->defaults[i].config_node_name);
+  gint i;
 
-  return NULL;
+  g_return_val_if_fail (WP_IS_DEFAULT_STREAMS (self), FALSE);
+
+  i = get_default_index (media_class);
+  if (i == -1 || !self->defaults[i].config_node_name)
+    return FALSE;
+
+  if (node_name)
+    *node_name = self->defaults[i].config_node_name;
+  if (stream_name)
+    *stream_name = self->defaults[i].config_stream_name;
+  return TRUE;
 }
 
-static gchar *
-wp_default_streams_api_get_default_configured_stream_name (
-    WpDefaultStreamsApi * self, const gchar * media_class)
+/*!
+ * \brief Sets the configured default stream of the given media class
+ * \ingroup wpdefaultstreams
+ * \since 0.6.0
+ * \param self the default streams object
+ * \param media_class the media class: "Audio/Sink", "Audio/Source" or
+ *    "Video/Source"
+ * \param node_name (nullable): the name of the node, or NULL to clear the
+ *    configured default stream
+ * \param stream_name (nullable): the name (port group) of the stream
+ * \returns TRUE if the default metadata was updated, FALSE if the media class
+ *    is not valid or the default metadata is not available
+ */
+gboolean
+wp_default_streams_set_configured_stream (
+    WpDefaultStreams *self, const gchar *media_class,
+    const gchar *node_name, const gchar *stream_name)
 {
-  for (gint i = 0; i < N_DEFAULT_STREAMS; i++)
-    if (!g_strcmp0 (media_class, DEFAULT_TYPE_STR[i]) &&
-        self->defaults[i].config_stream_name)
-      return g_strdup (self->defaults[i].config_stream_name);
+  g_autoptr (WpMetadata) m = NULL;
+  gint i;
 
-  return NULL;
-}
+  g_return_val_if_fail (WP_IS_DEFAULT_STREAMS (self), FALSE);
 
-static gboolean
-wp_default_streams_api_set_default_configured_stream (
-    WpDefaultStreamsApi * self, const gchar * media_class, const gchar * name,
-    const gchar * stream)
-{
-  g_autoptr (WpMetadata) m = wp_object_manager_lookup (self->om,
-      WP_TYPE_METADATA, NULL);
+  i = get_default_index (media_class);
+  if (i == -1 || !self->om)
+    return FALSE;
+
+  m = wp_object_manager_lookup (self->om, WP_TYPE_METADATA, NULL);
   if (!m)
     return FALSE;
 
-  for (gint i = 0; i < N_DEFAULT_STREAMS; i++) {
-    if (!g_strcmp0 (media_class, DEFAULT_TYPE_STR[i])) {
-      if (name) {
-        g_autoptr (WpSpaJsonBuilder) b = wp_spa_json_builder_new_object ();
-        g_autoptr (WpSpaJson) json = NULL;
-        wp_spa_json_builder_add_property (b, "name");
-        wp_spa_json_builder_add_string (b, name);
-        if (stream) {
-          wp_spa_json_builder_add_property (b, "stream");
-          wp_spa_json_builder_add_string (b, stream);
-        }
-        json = wp_spa_json_builder_end (b);
-        wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], "Spa:String:JSON",
-            wp_spa_json_get_data (json));
-      } else {
-        wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], NULL, NULL);
-      }
-      return TRUE;
+  if (node_name) {
+    g_autoptr (WpSpaJsonBuilder) b = wp_spa_json_builder_new_object ();
+    g_autoptr (WpSpaJson) json = NULL;
+    wp_spa_json_builder_add_property (b, "name");
+    wp_spa_json_builder_add_string (b, node_name);
+    if (stream_name) {
+      wp_spa_json_builder_add_property (b, "stream");
+      wp_spa_json_builder_add_string (b, stream_name);
     }
+    json = wp_spa_json_builder_end (b);
+    wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], "Spa:String:JSON",
+        wp_spa_json_get_data (json));
+  } else {
+    wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], NULL, NULL);
   }
 
-  return FALSE;
-}
-
-static void
-wp_default_streams_api_class_init (WpDefaultStreamsApiClass * klass)
-{
-  WpPluginClass *plugin_class = (WpPluginClass *) klass;
-
-  plugin_class->enable = wp_default_streams_api_enable;
-  plugin_class->disable = wp_default_streams_api_disable;
-
-  signals[ACTION_GET_DEFAULT_STREAM] = g_signal_new_class_handler (
-      "get-default-stream", G_TYPE_FROM_CLASS (klass),
-      G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-      (GCallback) wp_default_streams_api_get_default_stream,
-      NULL, NULL, NULL,
-      WP_TYPE_STREAM, 1, G_TYPE_STRING);
-
-  signals[ACTION_GET_DEFAULT_CONFIGURED_NODE_NAME] = g_signal_new_class_handler (
-      "get-default-configured-node-name", G_TYPE_FROM_CLASS (klass),
-      G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-      (GCallback) wp_default_streams_api_get_default_configured_node_name,
-      NULL, NULL, NULL,
-      G_TYPE_STRING, 1, G_TYPE_STRING);
-
-  signals[ACTION_GET_DEFAULT_CONFIGURED_STREAM_NAME] =
-      g_signal_new_class_handler (
-      "get-default-configured-stream-name", G_TYPE_FROM_CLASS (klass),
-      G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-      (GCallback) wp_default_streams_api_get_default_configured_stream_name,
-      NULL, NULL, NULL,
-      G_TYPE_STRING, 1, G_TYPE_STRING);
-
-  signals[ACTION_SET_DEFAULT_CONFIGURED_STREAM] = g_signal_new_class_handler (
-      "set-default-configured-stream", G_TYPE_FROM_CLASS (klass),
-      G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-      (GCallback) wp_default_streams_api_set_default_configured_stream,
-      NULL, NULL, NULL,
-      G_TYPE_BOOLEAN, 3, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
-
-  signals[SIGNAL_CHANGED] = g_signal_new (
-      "changed", G_TYPE_FROM_CLASS (klass),
-      G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
-}
-
-WP_PLUGIN_EXPORT WpPlugin *
-wireplumber__module_init (WpCore * core, WpSpaJson * args, GError ** error)
-{
-  return WP_PLUGIN (g_object_new (wp_default_streams_api_get_type (),
-      "name", "default-streams-api",
-      "core", core,
-      NULL));
+  return TRUE;
 }

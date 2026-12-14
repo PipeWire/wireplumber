@@ -22,6 +22,7 @@ Lua API Documentation
    lua_api/lua_proxies_api.rst
    lua_api/lua_streams_api.rst
    lua_api/lua_stream_links_api.rst
+   lua_api/lua_default_stream_api.rst
    lua_api/lua_permissions_api.rst
    lua_api/lua_properties_api.rst
    lua_api/lua_spa_device_api.rst

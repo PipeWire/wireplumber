@@ -7,6 +7,7 @@ sphinx_files += files(
   'context_api.rst',
   'core_api.rst',
   'connection_api.rst',
+  'default_streams_api.rst',
   'device_api.rst',
   'event_api.rst',
   'event_dispatcher_api.rst',

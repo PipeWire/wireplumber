@@ -426,4 +426,6 @@ wp_plugin_register_builtin_factories (void)
   wp_plugin_builtin_factory_register ("stream-manager", WP_TYPE_STREAM_MANAGER);
   wp_plugin_builtin_factory_register ("stream-link-manager",
       WP_TYPE_STREAM_LINK_MANAGER);
+  wp_plugin_builtin_factory_register ("default-streams",
+      WP_TYPE_DEFAULT_STREAMS);
 }

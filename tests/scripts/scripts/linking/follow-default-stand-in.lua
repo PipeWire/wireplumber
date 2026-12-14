@@ -89,8 +89,7 @@ SimpleEventHook {
         stream:get_properties () ["node.name"] ~= "stream-node" then
       return
     end
-    local default = Plugin.find ("default-streams-api"):call (
-        "get-default-stream", "Audio/Sink")
+    local default = DefaultStreams.get_stream ("Audio/Sink")
     if default == nil or
         default.properties ["node.name"] ~= "defined-device-node" then
       return

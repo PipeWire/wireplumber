@@ -293,6 +293,7 @@ SANDBOX_EXPORT = {
   Settings = WpSettings,
   StreamManager = WpStreamManager,
   StreamLinkManager = WpStreamLinkManager,
+  DefaultStreams = WpDefaultStreams,
   Conf = WpConf,
   JsonUtils = JsonUtils,
   Rules = WpRules_new,

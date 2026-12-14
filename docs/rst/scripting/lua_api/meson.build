@@ -2,6 +2,7 @@
 sphinx_files += files(
   'lua_conf_api.rst',
   'lua_core_api.rst',
+  'lua_default_stream_api.rst',
   'lua_events_api.rst',
   'lua_gobject.rst',
   'lua_introduction.rst',

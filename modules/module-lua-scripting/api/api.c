@@ -2200,6 +2200,66 @@ static const luaL_Reg stream_link_manager_methods[] = {
   { NULL, NULL }
 };
 
+/* WpDefaultStreams */
+
+static int
+default_streams_get_stream (lua_State *L)
+{
+  const gchar *media_class = luaL_checkstring (L, 1);
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (get_wp_core (L), "default-streams"));
+  g_autoptr (WpStream) stream = NULL;
+
+  if (ds)
+    stream = wp_default_streams_get_stream (ds, media_class);
+
+  if (stream)
+    wplua_pushobject (L, g_steal_pointer (&stream));
+  else
+    lua_pushnil (L);
+  return 1;
+}
+
+static int
+default_streams_get_configured_stream (lua_State *L)
+{
+  const gchar *media_class = luaL_checkstring (L, 1);
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (get_wp_core (L), "default-streams"));
+  const gchar *node_name = NULL;
+  const gchar *stream_name = NULL;
+
+  if (ds)
+    wp_default_streams_get_configured_stream (ds, media_class, &node_name,
+        &stream_name);
+
+  lua_pushstring (L, node_name);
+  lua_pushstring (L, stream_name);
+  return 2;
+}
+
+static int
+default_streams_set_configured_stream (lua_State *L)
+{
+  const gchar *media_class = luaL_checkstring (L, 1);
+  const gchar *node_name = luaL_optstring (L, 2, NULL);
+  const gchar *stream_name = luaL_optstring (L, 3, NULL);
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (get_wp_core (L), "default-streams"));
+
+  lua_pushboolean (L, ds &&
+      wp_default_streams_set_configured_stream (ds,
+          media_class, node_name, stream_name));
+  return 1;
+}
+
+static const luaL_Reg default_streams_methods[] = {
+  { "get_stream", default_streams_get_stream },
+  { "get_configured_stream", default_streams_get_configured_stream },
+  { "set_configured_stream", default_streams_set_configured_stream },
+  { NULL, NULL }
+};
+
 /* Client */
 
 static gboolean
@@ -4303,6 +4363,9 @@ wp_lua_scripting_api_init (lua_State *L)
 
   luaL_newlib (L, stream_link_manager_methods);
   lua_setglobal (L, "WpStreamLinkManager");
+
+  luaL_newlib (L, default_streams_methods);
+  lua_setglobal (L, "WpDefaultStreams");
 
   luaL_newlib (L, event_dispatcher_funcs);
   lua_setglobal (L, "WpEventDispatcher");

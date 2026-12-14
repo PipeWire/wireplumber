@@ -209,40 +209,37 @@ function module.check_follow_default (stream, target, stream_om, metadata_om,
       not module.get_boolean_property (stream_props, "dont-reconnect")
 
   if reconnect and not module.is_filter_stream (stream, stream_om) then
-    local default_streams = Plugin.find ("default-streams-api")
-    if default_streams ~= nil then
-      local target_media_class = module.get_target_media_class (stream)
-      if target_media_class ~= nil then
-        local follows
-        if first_link then
-          local default_stream = default_streams:call (
-              "get-default-stream", target_media_class)
-          follows = default_stream ~= nil and target:get_node_bound_id () ==
-              default_stream:get_node_bound_id ()
+    local target_media_class = module.get_target_media_class (stream)
+    if target_media_class ~= nil then
+      local follows
+      if first_link then
+        local default_stream =
+            DefaultStreams.get_stream (target_media_class)
+        follows = default_stream ~= nil and target:get_node_bound_id () ==
+            default_stream:get_node_bound_id ()
+      else
+        -- recreating a node moves the default briefly to the next in
+        -- priority, so later links compare against the configured default
+        local configured_default =
+            DefaultStreams.get_configured_stream (target_media_class)
+        follows = configured_default ~= nil and
+            target:get_property ("node.name") == configured_default
+      end
+      if follows then
+        local metadata = metadata_om:lookup {
+          Constraint { "metadata.name", "=", "default" },
+        }
+        local node_id = stream:get_node_bound_id ()
+        local port_group = stream:get_port_group ()
+        -- The node key would also apply to the other streams of the node
+        if port_group then
+          local value = Json.Object { ["target.object"] = "-1" }
+          metadata:set (node_id, "target.stream." .. port_group,
+              "Spa:String:JSON", value:to_string ())
         else
-          -- recreating a node moves the default briefly to the next in
-          -- priority, so later links compare against the configured default
-          local configured_default = default_streams:call (
-              "get-default-configured-node-name", target_media_class)
-          follows = configured_default ~= nil and
-              target:get_property ("node.name") == configured_default
+          metadata:set (node_id, "target.node", "Spa:Id", "-1")
         end
-        if follows then
-          local metadata = metadata_om:lookup {
-            Constraint { "metadata.name", "=", "default" },
-          }
-          local node_id = stream:get_node_bound_id ()
-          local port_group = stream:get_port_group ()
-          -- The node key would also apply to the other streams of the node
-          if port_group then
-            local value = Json.Object { ["target.object"] = "-1" }
-            metadata:set (node_id, "target.stream." .. port_group,
-                "Spa:String:JSON", value:to_string ())
-          else
-            metadata:set (node_id, "target.node", "Spa:Id", "-1")
-          end
-          Log.info (stream, "... set metadata to follow default")
-        end
+        Log.info (stream, "... set metadata to follow default")
       end
     end
   end

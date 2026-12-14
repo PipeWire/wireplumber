@@ -288,19 +288,18 @@ get_default_id_media_class (guint64 id)
 }
 
 static WpStream *
-get_default_stream (WpPlugin *def_streams_api, const gchar *media_class,
+get_default_stream (WpDefaultStreams *ds, const gchar *media_class,
     GError **error)
 {
   WpStream *stream = NULL;
 
-  if (!def_streams_api) {
+  if (!ds) {
     g_set_error (error, wpctl_error_domain_quark(), 0,
-        "Default streams API is not loaded\n");
+        "Default streams component is not loaded\n");
     return NULL;
   }
 
-  g_signal_emit_by_name (def_streams_api, "get-default-stream", media_class,
-      &stream);
+  stream = wp_default_streams_get_stream (ds, media_class);
   if (!stream) {
     g_set_error (error, wpctl_error_domain_quark(), 0,
         "No default stream for '%s'", media_class);
@@ -311,7 +310,7 @@ get_default_stream (WpPlugin *def_streams_api, const gchar *media_class,
 }
 
 static gboolean
-translate_id (WpPlugin *def_streams_api, guint64 id, guint32 *res,
+translate_id (WpDefaultStreams *ds, guint64 id, guint32 *res,
     GError **error)
 {
   const gchar *media_class = get_default_id_media_class (id);
@@ -331,7 +330,7 @@ translate_id (WpPlugin *def_streams_api, guint64 id, guint32 *res,
     return TRUE;
   }
 
-  stream = get_default_stream (def_streams_api, media_class, error);
+  stream = get_default_stream (ds, media_class, error);
   if (!stream)
     return FALSE;
 
@@ -424,8 +423,8 @@ static GPtrArray *
 get_volume_streams (WpCtl *self, guint64 id, const gchar *port_group,
     gboolean is_pid, GError **error)
 {
-  g_autoptr (WpPlugin) def_streams_api =
-      wp_plugin_find (self->core, "default-streams-api");
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (self->core, "default-streams"));
   g_autoptr (GPtrArray) streams =
       g_ptr_array_new_with_free_func (g_object_unref);
   const gchar *media_class = get_default_id_media_class (id);
@@ -433,7 +432,7 @@ get_volume_streams (WpCtl *self, guint64 id, const gchar *port_group,
 
   if (media_class) {
     g_autoptr (WpStream) stream =
-        get_default_stream (def_streams_api, media_class, error);
+        get_default_stream (ds, media_class, error);
     if (!stream)
       return NULL;
 
@@ -736,10 +735,10 @@ status_run (WpCtl * self)
 {
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
-  g_autoptr (WpPlugin) def_streams_api = NULL;
+  g_autoptr (WpDefaultStreams) ds = NULL;
   struct print_context context = { .self = self };
 
-  def_streams_api = wp_plugin_find (self->core, "default-streams-api");
+  ds = WP_DEFAULT_STREAMS (wp_plugin_find (self->core, "default-streams"));
   context.mixer_api = wp_plugin_find (self->core, "mixer-api");
 
   /* server + clients */
@@ -775,9 +774,9 @@ status_run (WpCtl * self)
     g_autoptr (WpStream) stream = NULL;
 
     context.default_nodes[i] = -1;
-    if (def_streams_api)
-      g_signal_emit_by_name (def_streams_api, "get-default-stream",
-          DEFAULT_NODE_MEDIA_CLASSES[i], &stream);
+    if (ds)
+      stream = wp_default_streams_get_stream (ds,
+          DEFAULT_NODE_MEDIA_CLASSES[i]);
     if (stream)
       context.default_nodes[i] = wp_stream_get_node_bound_id (stream);
   }
@@ -825,11 +824,11 @@ status_run (WpCtl * self)
       g_auto (GValue) node_val = G_VALUE_INIT;
       g_autoptr (WpStream) default_stream = NULL;
 
-      if (def_streams_api && SHAPES[j].default_class) {
+      if (ds && SHAPES[j].default_class) {
         g_autofree gchar *media_class = g_strdup_printf ("%s/%s",
             MEDIA[i].name, SHAPES[j].default_class);
-        g_signal_emit_by_name (def_streams_api, "get-default-stream",
-            media_class, &default_stream);
+        default_stream =
+            wp_default_streams_get_stream (ds, media_class);
       }
 
       printf ("%s%s:\n", is_last ? TREE_INDENT_END : TREE_INDENT_NODE,
@@ -848,13 +847,13 @@ status_run (WpCtl * self)
   printf ("Default\n");
 
   printf (TREE_INDENT_NODE "Current:\n");
-  if (def_streams_api) {
+  if (ds) {
     for (guint i = 0; i < G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES); i++) {
       g_autoptr (WpStream) stream = NULL;
       g_autoptr (WpPipewireObject) node = NULL;
 
-      g_signal_emit_by_name (def_streams_api, "get-default-stream",
-          DEFAULT_NODE_MEDIA_CLASSES[i], &stream);
+      stream = wp_default_streams_get_stream (ds,
+          DEFAULT_NODE_MEDIA_CLASSES[i]);
       if (!stream)
         continue;
 
@@ -868,19 +867,13 @@ status_run (WpCtl * self)
   printf (TREE_INDENT_LINE "\n");
 
   printf (TREE_INDENT_END "Configured:\n");
-  if (def_streams_api) {
+  if (ds) {
     for (guint i = 0; i < G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES); i++) {
-      g_autofree gchar *name = NULL;
-      g_autofree gchar *stream = NULL;
+      const gchar *name = NULL;
+      const gchar *stream = NULL;
       g_autoptr (WpPipewireObject) node = NULL;
-
-      g_signal_emit_by_name (def_streams_api,
-          "get-default-configured-node-name",
-          DEFAULT_NODE_MEDIA_CLASSES[i], &name);
-      g_signal_emit_by_name (def_streams_api,
-          "get-default-configured-stream-name",
-          DEFAULT_NODE_MEDIA_CLASSES[i], &stream);
-      if (!name)
+      if (!wp_default_streams_get_configured_stream (ds,
+              DEFAULT_NODE_MEDIA_CLASSES[i], &name, &stream))
         continue;
 
       node = wp_object_manager_lookup (self->om, WP_TYPE_NODE,
@@ -995,7 +988,7 @@ list_print_stream (const GValue *item, gpointer data)
 
 static void
 list_print_streams (WpCtl * self, struct list_context *context,
-    WpPlugin *def_streams_api, const gchar *media_type, GType type,
+    WpDefaultStreams *ds, const gchar *media_type, GType type,
     WpStreamShape shape)
 {
   g_autoptr (WpIterator) it = NULL;
@@ -1005,9 +998,9 @@ list_print_streams (WpCtl * self, struct list_context *context,
   context->default_stream = NULL;
   context->object_type =
       shape == WP_STREAM_SHAPE_SINK ? "sink" : "source";
-  if (def_streams_api)
-    g_signal_emit_by_name (def_streams_api, "get-default-stream", media_class,
-        &context->default_stream);
+  if (ds)
+    context->default_stream =
+        wp_default_streams_get_stream (ds, media_class);
 
   context->shape = shape;
   it = wp_object_manager_new_filtered_iterator (self->om, type, NULL);
@@ -1029,7 +1022,8 @@ static void
 list_run (WpCtl * self)
 {
   struct list_context context = { .self = self };
-  g_autoptr (WpPlugin) def_streams_api = wp_plugin_find (self->core, "default-streams-api");
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (self->core, "default-streams"));
   const ListMediaType media_filter = cmdline.list.media_type;
   const ListObjectType object_filter = cmdline.list.object_type;
 
@@ -1056,12 +1050,12 @@ list_run (WpCtl * self)
 
     /* Sinks */
     if (object_filter == LIST_OBJECT_ALL || object_filter == LIST_OBJECT_SINKS)
-      list_print_streams (self, &context, def_streams_api, media_type,
+      list_print_streams (self, &context, ds, media_type,
           list_media_types[i].stream_type (), WP_STREAM_SHAPE_SINK);
 
     /* Sources */
     if (object_filter == LIST_OBJECT_ALL || object_filter == LIST_OBJECT_SOURCES)
-      list_print_streams (self, &context, def_streams_api, media_type,
+      list_print_streams (self, &context, ds, media_type,
           list_media_types[i].stream_type (), WP_STREAM_SHAPE_SOURCE);
   }
 
@@ -1443,7 +1437,8 @@ static void
 inspect_run (WpCtl * self)
 {
   g_autoptr (WpProxy) proxy = NULL;
-  g_autoptr (WpPlugin) def_streams_api = wp_plugin_find (self->core, "default-streams-api");
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (self->core, "default-streams"));
   g_autoptr (GError) error = NULL;
   guint32 id;
 
@@ -1452,7 +1447,7 @@ inspect_run (WpCtl * self)
           &cmdline.inspect.id))
     return;
 
-  if (!translate_id (def_streams_api, cmdline.inspect.id, &id, &error)) {
+  if (!translate_id (ds, cmdline.inspect.id, &id, &error)) {
     fprintf(stderr, "Translate ID error: %s\n\n", error->message);
     goto out_err;
   }
@@ -1512,7 +1507,7 @@ get_default_media_class_index (const gchar * media_class)
 static void
 set_default_run (WpCtl * self)
 {
-  g_autoptr (WpPlugin) def_streams_api = NULL;
+  g_autoptr (WpDefaultStreams) ds = NULL;
   g_autoptr (WpProxy) proxy = NULL;
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
@@ -1526,13 +1521,13 @@ set_default_run (WpCtl * self)
           &cmdline.set_default.id))
     return;
 
-  def_streams_api = wp_plugin_find (self->core, "default-streams-api");
-  if (!def_streams_api) {
-    fprintf (stderr, "Default streams API not loaded\n");
+  ds = WP_DEFAULT_STREAMS (wp_plugin_find (self->core, "default-streams"));
+  if (!ds) {
+    fprintf (stderr, "Default streams component is not loaded\n");
     goto out;
   }
 
-  if (!translate_id (def_streams_api, cmdline.set_default.id, &id, &error)) {
+  if (!translate_id (ds, cmdline.set_default.id, &id, &error)) {
     fprintf (stderr, "Translate ID error: %s\n\n", error->message);
     goto out;
   }
@@ -1575,9 +1570,9 @@ set_default_run (WpCtl * self)
       continue;
     found = TRUE;
 
-    g_signal_emit_by_name (def_streams_api, "set-default-configured-stream",
+    res = wp_default_streams_set_configured_stream (ds,
         DEFAULT_NODE_MEDIA_CLASSES[i], name,
-        wp_stream_get_port_group (streams[i]), &res);
+        wp_stream_get_port_group (streams[i]));
     if (!res) {
       fprintf (stderr, "failed to set default %s stream of node %u\n",
           DEFAULT_NODE_MEDIA_CLASSES[i], id);
@@ -2086,7 +2081,8 @@ set_profile_prepare (WpCtl * self, GError ** error)
 static void
 set_profile_run (WpCtl * self)
 {
-  g_autoptr (WpPlugin) def_streams_api = wp_plugin_find (self->core, "default-streams-api");
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (self->core, "default-streams"));
   g_autoptr (WpPipewireObject) proxy = NULL;
   g_autoptr (GError) error = NULL;
   guint32 node_id;
@@ -2095,7 +2091,7 @@ set_profile_run (WpCtl * self)
           &cmdline.set_profile.id))
     return;
 
-  if (!translate_id (def_streams_api, cmdline.set_profile.id, &node_id,
+  if (!translate_id (ds, cmdline.set_profile.id, &node_id,
           &error)) {
     fprintf(stderr, "Translate ID error: %s\n\n", error->message);
     goto out;
@@ -2375,8 +2371,8 @@ get_route_prepare (WpCtl *self, GError **error)
 static void
 get_route_run (WpCtl *self)
 {
-  g_autoptr (WpPlugin) def_streams_api =
-      wp_plugin_find (self->core, "default-streams-api");
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (self->core, "default-streams"));
   g_autoptr (WpDevice) device = NULL;
   g_autoptr (WpNode) node = NULL;
   g_autoptr (WpIterator) it = NULL;
@@ -2392,7 +2388,7 @@ get_route_run (WpCtl *self)
           &cmdline.get_route.id))
     return;
 
-  if (!translate_id (def_streams_api, cmdline.get_route.id, &id, &error)) {
+  if (!translate_id (ds, cmdline.get_route.id, &id, &error)) {
     fprintf (stderr, "ID error: %s\n", error->message);
     goto fail;
   }
@@ -2588,7 +2584,8 @@ set_route_prepare (WpCtl * self, GError ** error)
 static void
 set_route_run (WpCtl * self)
 {
-  g_autoptr (WpPlugin) def_streams_api = wp_plugin_find (self->core, "default-streams-api");
+  g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
+      wp_plugin_find (self->core, "default-streams"));
   g_autoptr (WpPipewireObject) proxy = NULL;
   g_autoptr (WpPipewireObject) device_proxy = NULL;
   g_autoptr (GError) error = NULL;
@@ -2598,7 +2595,7 @@ set_route_run (WpCtl * self)
           &cmdline.set_route.id))
     return;
 
-  if (!translate_id (def_streams_api, cmdline.set_route.id, &node_id, &error)) {
+  if (!translate_id (ds, cmdline.set_route.id, &node_id, &error)) {
     fprintf(stderr, "Translate ID error: %s\n\n", error->message);
     goto out;
   }
@@ -2682,20 +2679,20 @@ clear_default_prepare (WpCtl * self, GError ** error)
 static void
 clear_default_run (WpCtl * self)
 {
-  g_autoptr (WpPlugin) def_streams_api = NULL;
+  g_autoptr (WpDefaultStreams) ds = NULL;
   gboolean res = FALSE;
 
-  def_streams_api = wp_plugin_find (self->core, "default-streams-api");
-  if (!def_streams_api) {
-    fprintf (stderr, "Default streams API not loaded\n");
+  ds = WP_DEFAULT_STREAMS (wp_plugin_find (self->core, "default-streams"));
+  if (!ds) {
+    fprintf (stderr, "Default streams component is not loaded\n");
     goto out;
   }
 
   /* clear all defaults if id was not given */
   if (cmdline.clear_default.id == SPA_ID_INVALID) {
     for (guint i = 0; i < G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES); i++) {
-      g_signal_emit_by_name (def_streams_api, "set-default-configured-stream",
-          DEFAULT_NODE_MEDIA_CLASSES[i], NULL, NULL, &res);
+      res = wp_default_streams_set_configured_stream (ds,
+          DEFAULT_NODE_MEDIA_CLASSES[i], NULL, NULL);
       if (!res) {
         fprintf (stderr, "failed to clear default configured node (%s)\n",
             DEFAULT_NODE_MEDIA_CLASSES[i]);
@@ -2703,9 +2700,8 @@ clear_default_run (WpCtl * self)
       }
     }
   } else {
-    g_signal_emit_by_name (def_streams_api, "set-default-configured-stream",
-        DEFAULT_NODE_MEDIA_CLASSES[cmdline.clear_default.id], NULL, NULL,
-        &res);
+    res = wp_default_streams_set_configured_stream (ds,
+        DEFAULT_NODE_MEDIA_CLASSES[cmdline.clear_default.id], NULL, NULL);
     if (!res) {
       fprintf (stderr, "failed to clear default configured node (%s)\n",
           DEFAULT_NODE_MEDIA_CLASSES[cmdline.clear_default.id]);
@@ -3000,7 +2996,6 @@ set_log_level_prepare (WpCtl * self, GError ** error)
 static void
 set_log_level_run (WpCtl * self)
 {
-  g_autoptr (WpPlugin) def_streams_api = NULL;
   g_autoptr (GError) error = NULL;
   g_autoptr (WpIterator) client_it = NULL;
   g_auto (GValue) client_val = G_VALUE_INIT;
@@ -3669,11 +3664,10 @@ main (gint argc, gchar **argv)
       settings_args, NULL, NULL, (GAsyncReadyCallback) on_settings_loaded,
       &ctl);
 
-  /* load required API modules */
+  /* load required API components */
   ctl.pending_components++;
-  wp_core_load_component (ctl.core, "libwireplumber-module-default-streams-api",
-      "module", NULL, NULL, NULL, (GAsyncReadyCallback) on_component_loaded,
-      &ctl);
+  wp_core_load_component (ctl.core, "default-streams", "built-in",
+      NULL, NULL, NULL, (GAsyncReadyCallback) on_component_loaded, &ctl);
   ctl.pending_components++;
   wp_core_load_component (ctl.core, "libwireplumber-module-mixer-api",
       "module", NULL, NULL, NULL, (GAsyncReadyCallback) on_component_loaded,

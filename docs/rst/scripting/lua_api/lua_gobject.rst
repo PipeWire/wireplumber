@@ -82,12 +82,9 @@ You may call an action signal using the *call* method:
 
    .. code-block:: lua
 
-      Core.require_api("default-streams", "mixer", function(...)
-        local default_streams, mixer = ...
-
-        -- "get-default-stream" and "get-volume" are action signals of the
-        -- "default-streams-api" and "mixer-api" plugins respectively
-        local stream = default_streams:call("get-default-stream", "Audio/Sink")
+      Core.require_api("mixer", function(mixer)
+        -- "get-volume" is an action signal of the "mixer-api" plugin
+        local stream = DefaultStreams.get_stream("Audio/Sink")
         local volume = mixer:call("get-volume", stream)
 
         -- the return value of "get-volume" is a GVariant(a{sv}),
