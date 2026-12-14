@@ -96,7 +96,7 @@ wp_init_transition_get_next_step (WpTransition * transition, guint step)
 
   case STEP_ACTIVATE_PLUGINS: {
     WpInitTransition *self = WP_INIT_TRANSITION (transition);
-    if (self->plugins_loaded == 4)
+    if (self->plugins_loaded == 5)
       return STEP_ACTIVATE_SCRIPT;
     else
       return STEP_ACTIVATE_PLUGINS;
@@ -156,6 +156,8 @@ wp_init_transition_execute_step (WpTransition * transition, guint step)
         NULL, (GAsyncReadyCallback) on_plugin_loaded, self);
     wp_core_load_component (core, "default-streams", "built-in", NULL,
         NULL, NULL, (GAsyncReadyCallback) on_plugin_loaded, self);
+    wp_core_load_component (core, "audio-mixer", "built-in", NULL, NULL, NULL,
+        (GAsyncReadyCallback) on_plugin_loaded, self);
     break;
   }
 

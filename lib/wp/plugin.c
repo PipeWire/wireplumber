@@ -428,4 +428,5 @@ wp_plugin_register_builtin_factories (void)
       WP_TYPE_STREAM_LINK_MANAGER);
   wp_plugin_builtin_factory_register ("default-streams",
       WP_TYPE_DEFAULT_STREAMS);
+  wp_plugin_builtin_factory_register ("audio-mixer", WP_TYPE_AUDIO_MIXER);
 }

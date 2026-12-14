@@ -102,8 +102,8 @@ Plugin
    Binds :c:func:`wp_plugin_find`
 
    Looks up a loaded plugin by name. This is how scripts reach the API plugins,
-   such as *standard-event-source* or *mixer-api*, whose functionality is
-   exposed through GObject action signals; see :func:`GObject.call`.
+   such as *standard-event-source* or *file-monitor-api*, whose functionality
+   is exposed through GObject action signals; see :func:`GObject.call`.
 
    .. code-block:: lua
 

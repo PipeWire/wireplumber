@@ -138,18 +138,18 @@ For some functionality, though, the following static functions are exposed.
    These plugins must always have their name end in "-api" and the names
    specified here must not have the "-api" extension.
 
-   For instance, the "mixer-api" module provides an API to change volume/mute
-   controls from scripts, via action signals. It can be used like this:
+   For instance, the "file-monitor-api" module provides an API to watch for
+   changes on files from scripts, via action signals. It can be used like
+   this:
 
    .. code-block:: lua
 
-      Core.require_api("mixer", function(mixer)
-        -- get the volume of an audio stream
-        local volume = mixer:call("get-volume", stream)
-
-        -- the return value of "get-volume" is a GVariant(a{sv}),
-        -- which gets translated to a Lua table
-        Debug.dump_table(volume)
+      Core.require_api("file-monitor", function(file_monitor)
+        -- watch for changes on the files of /dev/snd
+        file_monitor:call("add-watch", "/dev/snd", "m")
+        file_monitor:connect("changed", function(fm, file, old, event)
+          print(file .. ": " .. event)
+        end)
       end)
 
    See also the example in :func:`GObject.call`

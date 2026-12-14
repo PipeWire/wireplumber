@@ -82,14 +82,10 @@ You may call an action signal using the *call* method:
 
    .. code-block:: lua
 
-      Core.require_api("mixer", function(mixer)
-        -- "get-volume" is an action signal of the "mixer-api" plugin
-        local stream = DefaultStreams.get_stream("Audio/Sink")
-        local volume = mixer:call("get-volume", stream)
-
-        -- the return value of "get-volume" is a GVariant(a{sv}),
-        -- which gets translated to a Lua table
-        Debug.dump_table(volume)
+      Core.require_api("file-monitor", function(file_monitor)
+        -- "add-watch" is an action signal of the "file-monitor-api" plugin
+        local res = file_monitor:call("add-watch", "/dev/snd", "m")
+        print("watching /dev/snd: " .. tostring(res))
       end)
 
    :param action_signal: the signal name to call

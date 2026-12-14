@@ -496,24 +496,19 @@ struct print_context
 {
   WpCtl *self;
   guint32 default_nodes[G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES)];
-  WpPlugin *mixer_api;
+  WpAudioMixer *mixer;
 };
 
 static void
-print_controls (WpPlugin *mixer_api, WpStream *stream)
+print_controls (WpAudioMixer *mixer, WpStream *stream)
 {
-  g_autoptr (GVariant) dict = NULL;
+  gboolean mute = FALSE;
+  gdouble volume = 1.0;
 
-  if (mixer_api)
-    g_signal_emit_by_name (mixer_api, "get-volume", stream, &dict);
-
-  if (dict) {
-    gboolean mute = FALSE;
-    gdouble volume = 1.0;
-    if (g_variant_lookup (dict, "mute", "b", &mute) &&
-        g_variant_lookup (dict, "volume", "d", &volume))
-      printf (" [vol: %.2f%s", volume, mute ? " MUTED]" : "]");
-  }
+  if (mixer && WP_IS_AUDIO_STREAM (stream) &&
+      wp_audio_mixer_get_volume (mixer, WP_AUDIO_STREAM (stream), &volume) &&
+      wp_audio_mixer_get_mute (mixer, WP_AUDIO_STREAM (stream), &mute))
+    printf (" [vol: %.2f%s", volume, mute ? " MUTED]" : "]");
   printf ("\n");
 }
 
@@ -607,7 +602,7 @@ get_node_display_name (WpPipewireObject *obj, gboolean nicknames,
 
 static void
 print_node_streams (WpCtl *self, WpPipewireObject *node, GType type,
-    WpStreamShape shape, WpStream *default_stream, WpPlugin *mixer_api,
+    WpStreamShape shape, WpStream *default_stream, WpAudioMixer *mixer,
     const gchar *indent)
 {
   g_autoptr (WpIterator) it = NULL;
@@ -632,7 +627,7 @@ print_node_streams (WpCtl *self, WpPipewireObject *node, GType type,
         name);
     is_default = (stream == default_stream);
     printf ("%s%c %4u. %-35s", indent, is_default ? '*' : ' ', node_id, label);
-    print_controls (mixer_api, stream);
+    print_controls (mixer, stream);
 
     /* the links are shown on the streams of client nodes only, so that each
      * link is not shown twice */
@@ -739,7 +734,7 @@ status_run (WpCtl * self)
   struct print_context context = { .self = self };
 
   ds = WP_DEFAULT_STREAMS (wp_plugin_find (self->core, "default-streams"));
-  context.mixer_api = wp_plugin_find (self->core, "mixer-api");
+  context.mixer = WP_AUDIO_MIXER (wp_plugin_find (self->core, "audio-mixer"));
 
   /* server + clients */
   WpConnection *connection = wp_core_get_connection (self->core);
@@ -837,7 +832,7 @@ status_run (WpCtl * self)
       for (; wp_iterator_next (it, &node_val); g_value_unset (&node_val))
         print_node_streams (self, g_value_get_object (&node_val),
             MEDIA[i].type, SHAPES[j].shape, default_stream,
-            context.mixer_api, indent);
+            context.mixer, indent);
       printf ("%s\n", is_last ? "" : TREE_INDENT_LINE);
     }
   }
@@ -882,7 +877,7 @@ status_run (WpCtl * self)
     }
   }
 
-  g_clear_object (&context.mixer_api);
+  g_clear_object (&context.mixer);
   g_main_loop_quit (self->loop);
 }
 
@@ -1091,19 +1086,17 @@ get_volume_prepare (WpCtl * self, GError ** error)
 static void
 do_print_volume (WpCtl * self, WpStream *stream, gboolean show_stream)
 {
-  g_autoptr (WpPlugin) mixer_api = wp_plugin_find (self->core, "mixer-api");
-  GVariant *variant = NULL;
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (self->core, "audio-mixer"));
   gboolean mute = FALSE;
   gdouble volume = 1.0;
 
-  g_signal_emit_by_name (mixer_api, "get-volume", stream, &variant);
-  if (!variant) {
+  if (!mixer || !WP_IS_AUDIO_STREAM (stream) ||
+      !wp_audio_mixer_get_volume (mixer, WP_AUDIO_STREAM (stream), &volume) ||
+      !wp_audio_mixer_get_mute (mixer, WP_AUDIO_STREAM (stream), &mute)) {
     print_stream_unsupported (stream, "volume");
     return;
   }
-  g_variant_lookup (variant, "volume", "d", &volume);
-  g_variant_lookup (variant, "mute", "b", &mute);
-  g_clear_pointer (&variant, g_variant_unref);
 
   if (show_stream) {
     const gchar *port_group = wp_stream_get_port_group (stream);
@@ -1666,23 +1659,23 @@ set_volume_prepare (WpCtl * self, GError ** error)
 static gboolean
 do_set_volume (WpCtl * self, WpStream *stream)
 {
-  g_autoptr (WpPlugin) mixer_api = wp_plugin_find (self->core, "mixer-api");
-  g_auto (GVariantBuilder) b = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
-  GVariant *variant = NULL;
-  gboolean res = FALSE;
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (self->core, "audio-mixer"));
   gdouble curr_volume = 1.0;
   gdouble new_volume = cmdline.set_volume.volume;
   gdouble limit;
 
+  if (!mixer || !WP_IS_AUDIO_STREAM (stream)) {
+    print_stream_unsupported (stream, "volume");
+    return FALSE;
+  }
+
   if (cmdline.set_volume.type == 's') {
-    g_signal_emit_by_name (mixer_api, "get-volume", stream, &variant);
-    if (!variant) {
+    if (!wp_audio_mixer_get_volume (mixer, WP_AUDIO_STREAM (stream),
+            &curr_volume)) {
       print_stream_unsupported (stream, "volume");
       return FALSE;
     }
-    g_variant_lookup (variant, "volume", "d", &curr_volume);
-    g_clear_pointer (&variant, g_variant_unref);
-
     new_volume += curr_volume;
   }
   if (new_volume < 0) {
@@ -1695,12 +1688,8 @@ do_set_volume (WpCtl * self, WpStream *stream)
   if (new_volume > limit)
     new_volume = limit;
 
-  g_variant_builder_add (&b, "{sv}", "volume",
-      g_variant_new_double (new_volume));
-  variant = g_variant_builder_end (&b);
-
-  g_signal_emit_by_name (mixer_api, "set-volume", stream, variant, &res);
-  if (!res) {
+  if (!wp_audio_mixer_set_volume (mixer, WP_AUDIO_STREAM (stream),
+          new_volume)) {
     print_stream_unsupported (stream, "volume");
     return FALSE;
   }
@@ -1783,30 +1772,22 @@ set_mute_prepare (WpCtl * self, GError ** error)
 static gboolean
 do_set_mute (WpCtl * self, WpStream *stream)
 {
-  g_autoptr (WpPlugin) mixer_api = wp_plugin_find (self->core, "mixer-api");
-  g_auto (GVariantBuilder) b = G_VARIANT_BUILDER_INIT (G_VARIANT_TYPE_VARDICT);
-  GVariant *variant = NULL;
-  gboolean res = FALSE;
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (self->core, "audio-mixer"));
   gboolean mute = FALSE;
 
-  g_signal_emit_by_name (mixer_api, "get-volume", stream, &variant);
-  if (!variant) {
+  if (!mixer || !WP_IS_AUDIO_STREAM (stream) ||
+      !wp_audio_mixer_get_mute (mixer, WP_AUDIO_STREAM (stream), &mute)) {
     print_stream_unsupported (stream, "mute");
     return FALSE;
   }
-
-  g_variant_lookup (variant, "mute", "b", &mute);
-  g_clear_pointer (&variant, g_variant_unref);
 
   if (cmdline.set_mute.mute == 2)
     mute = !mute;
   else
     mute = !!cmdline.set_mute.mute;
 
-  g_variant_builder_add (&b, "{sv}", "mute", g_variant_new_boolean (mute));
-  variant = g_variant_builder_end (&b);
-
-  g_signal_emit_by_name (mixer_api, "set-volume", stream, variant, &res);
+  wp_audio_mixer_set_mute (mixer, WP_AUDIO_STREAM (stream), mute);
 
   return TRUE;
 }
@@ -3515,8 +3496,6 @@ on_component_loaded (WpCore * core, GAsyncResult * res, WpCtl *ctl)
   }
 
   if (--ctl->pending_components == 0) {
-    g_autoptr (WpPlugin) mixer_api = wp_plugin_find (ctl->core, "mixer-api");
-    g_object_set (mixer_api, "scale", 1 /* cubic */, NULL);
     wp_object_activate (WP_OBJECT (ctl->om),
         WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
         (GAsyncReadyCallback) on_om_installed, ctl);
@@ -3576,6 +3555,7 @@ main (gint argc, gchar **argv)
   g_autoptr (GError) error = NULL;
   g_autofree gchar *summary = NULL;
   g_autoptr (WpSpaJson) settings_args = NULL;
+  g_autoptr (WpSpaJson) mixer_args = NULL;
 
   setlocale (LC_ALL, "");
   setlocale (LC_NUMERIC, "C");
@@ -3664,14 +3644,14 @@ main (gint argc, gchar **argv)
       settings_args, NULL, NULL, (GAsyncReadyCallback) on_settings_loaded,
       &ctl);
 
-  /* load required API components */
+  /* load the default-streams and audio-mixer */
   ctl.pending_components++;
   wp_core_load_component (ctl.core, "default-streams", "built-in",
       NULL, NULL, NULL, (GAsyncReadyCallback) on_component_loaded, &ctl);
+  mixer_args = wp_spa_json_new_from_string ("{ scale = cubic }");
   ctl.pending_components++;
-  wp_core_load_component (ctl.core, "libwireplumber-module-mixer-api",
-      "module", NULL, NULL, NULL, (GAsyncReadyCallback) on_component_loaded,
-      &ctl);
+  wp_core_load_component (ctl.core, "audio-mixer", "built-in",
+      mixer_args, NULL, NULL, (GAsyncReadyCallback) on_component_loaded, &ctl);
 
   /* connect */
   wp_object_activate (WP_OBJECT (ctl.core), WP_CORE_FEATURE_CONNECTED, NULL,

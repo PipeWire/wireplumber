@@ -294,6 +294,7 @@ SANDBOX_EXPORT = {
   StreamManager = WpStreamManager,
   StreamLinkManager = WpStreamLinkManager,
   DefaultStreams = WpDefaultStreams,
+  AudioMixer = WpAudioMixer,
   Conf = WpConf,
   JsonUtils = JsonUtils,
   Rules = WpRules_new,

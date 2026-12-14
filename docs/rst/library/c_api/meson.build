@@ -1,5 +1,6 @@
 # you need to add here any files you add to the api directory as well
 sphinx_files += files(
+  'audio_mixer_api.rst',
   'base_dirs_api.rst',
   'client_api.rst',
   'component_loader_api.rst',

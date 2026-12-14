@@ -2260,6 +2260,257 @@ static const luaL_Reg default_streams_methods[] = {
   { NULL, NULL }
 };
 
+/* WpAudioMixer */
+
+typedef gboolean (*AudioMixerGetDoubleFunc) (WpAudioMixer *, WpAudioStream *,
+    gdouble *);
+typedef gboolean (*AudioMixerSetDoubleFunc) (WpAudioMixer *, WpAudioStream *,
+    gdouble);
+typedef gboolean (*AudioMixerGetBooleanFunc) (WpAudioMixer *, WpAudioStream *,
+    gboolean *);
+typedef gboolean (*AudioMixerSetBooleanFunc) (WpAudioMixer *, WpAudioStream *,
+    gboolean);
+typedef gboolean (*AudioMixerGetChannelFunc) (WpAudioMixer *, WpAudioStream *,
+    guint, gdouble *);
+typedef gboolean (*AudioMixerSetChannelFunc) (WpAudioMixer *, WpAudioStream *,
+    guint, gdouble);
+
+static int
+audio_mixer_get_double (lua_State *L, AudioMixerGetDoubleFunc func)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+  gdouble val = 0.0;
+
+  if (mixer && func (mixer, stream, &val))
+    lua_pushnumber (L, val);
+  else
+    lua_pushnil (L);
+  return 1;
+}
+
+static int
+audio_mixer_set_double (lua_State *L, AudioMixerSetDoubleFunc func)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  gdouble val = luaL_checknumber (L, 2);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+
+  lua_pushboolean (L, mixer && func (mixer, stream, val));
+  return 1;
+}
+
+static int
+audio_mixer_get_boolean (lua_State *L, AudioMixerGetBooleanFunc func)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+  gboolean val = FALSE;
+
+  if (mixer && func (mixer, stream, &val))
+    lua_pushboolean (L, val);
+  else
+    lua_pushnil (L);
+  return 1;
+}
+
+static int
+audio_mixer_set_boolean (lua_State *L, AudioMixerSetBooleanFunc func)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  gboolean val;
+  g_autoptr (WpAudioMixer) mixer = NULL;
+
+  luaL_checktype (L, 2, LUA_TBOOLEAN);
+  val = lua_toboolean (L, 2);
+  mixer = WP_AUDIO_MIXER (wp_plugin_find (get_wp_core (L),
+      "audio-mixer"));
+
+  lua_pushboolean (L, mixer && func (mixer, stream, val));
+  return 1;
+}
+
+static int
+audio_mixer_get_channel (lua_State *L, AudioMixerGetChannelFunc func)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  guint channel = luaL_checkinteger (L, 2);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+  gdouble val = 0.0;
+
+  if (mixer && func (mixer, stream, channel, &val))
+    lua_pushnumber (L, val);
+  else
+    lua_pushnil (L);
+  return 1;
+}
+
+static int
+audio_mixer_set_channel (lua_State *L, AudioMixerSetChannelFunc func)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  guint channel = luaL_checkinteger (L, 2);
+  gdouble val = luaL_checknumber (L, 3);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+
+  lua_pushboolean (L, mixer && func (mixer, stream, channel, val));
+  return 1;
+}
+
+static int
+audio_mixer_get_scale (lua_State *L)
+{
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+  if (mixer)
+    wplua_enum_to_lua (L, wp_audio_mixer_get_scale (mixer),
+        WP_TYPE_AUDIO_MIXER_SCALE);
+  else
+    lua_pushnil (L);
+  return 1;
+}
+
+static int
+audio_mixer_set_scale (lua_State *L)
+{
+  WpAudioMixerScale scale = wplua_lua_to_enum (L, 1,
+      WP_TYPE_AUDIO_MIXER_SCALE);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+  if (mixer)
+    wp_audio_mixer_set_scale (mixer, scale);
+  return 0;
+}
+
+static int
+audio_mixer_get_volume (lua_State *L)
+{
+  return audio_mixer_get_double (L, wp_audio_mixer_get_volume);
+}
+
+static int
+audio_mixer_set_volume (lua_State *L)
+{
+  return audio_mixer_set_double (L, wp_audio_mixer_set_volume);
+}
+
+static int
+audio_mixer_get_mute (lua_State *L)
+{
+  return audio_mixer_get_boolean (L, wp_audio_mixer_get_mute);
+}
+
+static int
+audio_mixer_set_mute (lua_State *L)
+{
+  return audio_mixer_set_boolean (L, wp_audio_mixer_set_mute);
+}
+
+static int
+audio_mixer_get_monitor_volume (lua_State *L)
+{
+  return audio_mixer_get_double (L, wp_audio_mixer_get_monitor_volume);
+}
+
+static int
+audio_mixer_set_monitor_volume (lua_State *L)
+{
+  return audio_mixer_set_double (L, wp_audio_mixer_set_monitor_volume);
+}
+
+static int
+audio_mixer_get_monitor_mute (lua_State *L)
+{
+  return audio_mixer_get_boolean (L, wp_audio_mixer_get_monitor_mute);
+}
+
+static int
+audio_mixer_set_monitor_mute (lua_State *L)
+{
+  return audio_mixer_set_boolean (L, wp_audio_mixer_set_monitor_mute);
+}
+
+static int
+audio_mixer_get_n_channels (lua_State *L)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+  lua_pushinteger (L,
+      mixer ? wp_audio_mixer_get_n_channels (mixer, stream) : 0);
+  return 1;
+}
+
+static int
+audio_mixer_get_channel_name (lua_State *L)
+{
+  WpAudioStream *stream = wplua_checkobject (L, 1, WP_TYPE_AUDIO_STREAM);
+  guint channel = luaL_checkinteger (L, 2);
+  g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
+      wp_plugin_find (get_wp_core (L), "audio-mixer"));
+  const gchar *name = NULL;
+
+  if (mixer)
+    name = wp_audio_mixer_get_channel_name (mixer, stream, channel);
+
+  if (name)
+    lua_pushstring (L, name);
+  else
+    lua_pushnil (L);
+  return 1;
+}
+
+static int
+audio_mixer_get_channel_volume (lua_State *L)
+{
+  return audio_mixer_get_channel (L, wp_audio_mixer_get_channel_volume);
+}
+
+static int
+audio_mixer_set_channel_volume (lua_State *L)
+{
+  return audio_mixer_set_channel (L, wp_audio_mixer_set_channel_volume);
+}
+
+static int
+audio_mixer_get_channel_monitor_volume (lua_State *L)
+{
+  return audio_mixer_get_channel (L,
+      wp_audio_mixer_get_channel_monitor_volume);
+}
+
+static int
+audio_mixer_set_channel_monitor_volume (lua_State *L)
+{
+  return audio_mixer_set_channel (L,
+      wp_audio_mixer_set_channel_monitor_volume);
+}
+
+static const luaL_Reg audio_mixer_methods[] = {
+  { "get_scale", audio_mixer_get_scale },
+  { "set_scale", audio_mixer_set_scale },
+  { "get_volume", audio_mixer_get_volume },
+  { "set_volume", audio_mixer_set_volume },
+  { "get_mute", audio_mixer_get_mute },
+  { "set_mute", audio_mixer_set_mute },
+  { "get_monitor_volume", audio_mixer_get_monitor_volume },
+  { "set_monitor_volume", audio_mixer_set_monitor_volume },
+  { "get_monitor_mute", audio_mixer_get_monitor_mute },
+  { "set_monitor_mute", audio_mixer_set_monitor_mute },
+  { "get_n_channels", audio_mixer_get_n_channels },
+  { "get_channel_name", audio_mixer_get_channel_name },
+  { "get_channel_volume", audio_mixer_get_channel_volume },
+  { "set_channel_volume", audio_mixer_set_channel_volume },
+  { "get_channel_monitor_volume", audio_mixer_get_channel_monitor_volume },
+  { "set_channel_monitor_volume", audio_mixer_set_channel_monitor_volume },
+  { NULL, NULL }
+};
+
 /* Client */
 
 static gboolean
@@ -4366,6 +4617,9 @@ wp_lua_scripting_api_init (lua_State *L)
 
   luaL_newlib (L, default_streams_methods);
   lua_setglobal (L, "WpDefaultStreams");
+
+  luaL_newlib (L, audio_mixer_methods);
+  lua_setglobal (L, "WpAudioMixer");
 
   luaL_newlib (L, event_dispatcher_funcs);
   lua_setglobal (L, "WpEventDispatcher");

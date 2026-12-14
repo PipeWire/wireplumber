@@ -8,20 +8,21 @@
 -- SPDX-License-Identifier: MIT
 --
 
--- Load the necessary wireplumber api modules
-Core.require_api("mixer", function(mixer)
-  -- configure volumes to be printed in the cubic scale
-  -- this is also what the pulseaudio API shows
-  mixer.scale = "cubic"
+-- configure volumes to be printed in the cubic scale
+-- this is also what the pulseaudio API shows
+AudioMixer.set_scale("cubic")
 
-  local stream = DefaultStreams.get_stream("Audio/Sink")
-  local volume = mixer:call("get-volume", stream)
+local stream = DefaultStreams.get_stream("Audio/Sink")
+if stream then
+  print("volume: " .. tostring(AudioMixer.get_volume(stream)))
+  print("mute: " .. tostring(AudioMixer.get_mute(stream)))
 
-  -- dump everything
-  Debug.dump_table(volume)
+  -- and the volume of each channel
+  for i = 0, AudioMixer.get_n_channels(stream) - 1 do
+    print(string.format("channel %d (%s): %s", i,
+        tostring(AudioMixer.get_channel_name(stream, i)),
+        tostring(AudioMixer.get_channel_volume(stream, i))))
+  end
+end
 
-  -- or maybe just the volume...
-  -- print(volume.volume)
-
-  Core.quit()
-end)
+Core.quit()

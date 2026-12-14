@@ -75,16 +75,6 @@ shared_library(
 )
 
 shared_library(
-  'wireplumber-module-mixer-api',
-  [
-    'module-mixer-api.c',
-  ],
-  install : true,
-  install_dir : wireplumber_module_dir,
-  dependencies : [wp_dep, pipewire_dep, mathlib],
-)
-
-shared_library(
   'wireplumber-module-file-monitor-api',
   [
     'module-file-monitor-api.c',

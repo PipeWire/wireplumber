@@ -1,5 +1,6 @@
 # you need to add here any files you add to the toc directory as well
 sphinx_files += files(
+  'lua_audio_mixer_api.rst',
   'lua_conf_api.rst',
   'lua_core_api.rst',
   'lua_default_stream_api.rst',

@@ -49,6 +49,7 @@
 #include "stream-manager.h"
 #include "stream-link-manager.h"
 #include "default-streams.h"
+#include "audio-mixer.h"
 #include "transition.h"
 #include "wpenums.h"
 #include "wpversion.h"
