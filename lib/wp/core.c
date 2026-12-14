@@ -614,6 +614,8 @@ wp_core_load_component (WpCore * self, const gchar * component,
   g_autoptr (GTask) task = NULL;
   g_autoptr (WpComponentLoader) cl = NULL;
 
+  g_return_if_fail (WP_IS_CORE (self));
+
   task = g_task_new (self, cancellable, callback, data);
   g_task_set_source_tag (task, wp_core_load_component);
 
@@ -650,6 +652,7 @@ gboolean
 wp_core_load_component_finish (WpCore * self, GAsyncResult * res,
     GError ** error)
 {
+  g_return_val_if_fail (WP_IS_CORE (self), FALSE);
   g_return_val_if_fail (
     g_async_result_is_tagged (res, wp_core_load_component), FALSE);
 
