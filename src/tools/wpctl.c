@@ -65,15 +65,21 @@ static struct {
 
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
       gboolean show_referenced;
       gboolean show_associated;
     } inspect;
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
       gchar *stream;
     } set_default;
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
       gfloat volume;
       gdouble limit;
       gboolean is_pid;
@@ -83,11 +89,15 @@ static struct {
 
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
       gchar *stream;
     } get_volume;
 
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
       guint mute;
       gboolean is_pid;
       gchar *stream;
@@ -95,19 +105,27 @@ static struct {
 
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
     } get_profile;
 
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
       gint index;
     } set_profile;
 
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
     } get_route;
 
     struct {
       guint64 id;
+      gboolean is_name;
+      gchar *name;
       gint index;
     } set_route;
 
@@ -163,19 +181,59 @@ async_quit (WpConnection * connection, GAsyncResult *res, WpCtl * self)
 #define DEFAULT_AUDIO_SOURCE_ID ((guint64)1 << 33)
 #define DEFAULT_VIDEO_SOURCE_ID ((guint64)1 << 34)
 
-/* an object name given with --name, looked up after connecting */
-static struct {
-  gboolean is_name;
-  gchar *name;
-  guint64 *id;
-} id_name;
+static gboolean
+get_bound_id_from_object_name (WpObjectManager * om, const gchar * name,
+    guint32 * id)
+{
+  const struct { GType type; const gchar *key; } named[] = {
+    { WP_TYPE_NODE, "node.name" },
+    { WP_TYPE_DEVICE, "device.name" },
+  };
+
+  *id = SPA_ID_INVALID;
+  for (guint i = 0; i < G_N_ELEMENTS (named); i++) {
+    g_autoptr (WpIterator) it = wp_object_manager_new_filtered_iterator (om,
+        named[i].type, WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, named[i].key,
+        "=s", name, NULL);
+    g_auto (GValue) val = G_VALUE_INIT;
+
+    for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
+      if (*id != SPA_ID_INVALID)
+        return FALSE;
+      *id = wp_proxy_get_bound_id (WP_PROXY (g_value_get_object (&val)));
+    }
+  }
+  return TRUE;
+}
 
 static gboolean
-parse_pid (gchar *arg, guint64 *result, GError **error)
+resolve_object_name (WpCtl * self, const gchar * name, guint64 * id)
+{
+  guint32 bound_id;
+
+  if (!name)
+    return TRUE;
+
+  if (!get_bound_id_from_object_name (self->om, name, &bound_id) ||
+      bound_id == SPA_ID_INVALID) {
+    fprintf (stderr, bound_id != SPA_ID_INVALID ?
+        "Several objects are named '%s', use an ID\n" :
+        "No object named '%s'\n", name);
+    self->exit_code = 3;
+    g_main_loop_quit (self->loop);
+    return FALSE;
+  }
+
+  *id = bound_id;
+  return TRUE;
+}
+
+static gboolean
+parse_pid (gboolean is_name, gchar *arg, guint64 *result, GError **error)
 {
   gchar *end;
   long pid;
-  if (id_name.is_name) {
+  if (is_name) {
     g_set_error (error, wpctl_error_domain_quark(), 0,
         "--pid and --name cannot be used together");
     return FALSE;
@@ -191,11 +249,11 @@ parse_pid (gchar *arg, guint64 *result, GError **error)
 }
 
 static gboolean
-parse_id (gboolean allow_def_audio, gboolean allow_def_video, gchar *arg, guint64 *result_id, GError **error)
+parse_id (gboolean allow_def_audio, gboolean allow_def_video, gboolean is_name,
+    gchar *arg, guint64 *result_id, gchar **name, GError **error)
 {
-  if (id_name.is_name) {
-    id_name.name = arg;
-    id_name.id = result_id;
+  if (is_name) {
+    *name = arg;
   } else if (allow_def_audio && (g_strcmp0(arg, "@DEFAULT_SINK@") == 0 ||
       g_strcmp0(arg, "@DEFAULT_AUDIO_SINK@") == 0)) {
     *result_id = DEFAULT_AUDIO_SINK_ID;
@@ -1020,7 +1078,8 @@ get_volume_parse_positional (gint argc, gchar ** argv, GError **error)
         "ID is required");
     return FALSE;
   } else {
-    return parse_id (true, false, argv[2], &cmdline.get_volume.id, error);
+    return parse_id (true, false, cmdline.get_volume.is_name, argv[2],
+        &cmdline.get_volume.id, &cmdline.get_volume.name, error);
   }
 }
 
@@ -1065,6 +1124,10 @@ get_volume_run (WpCtl * self)
   g_autoptr (GError) error = NULL;
   g_autoptr (GPtrArray) streams = NULL;
 
+  if (!resolve_object_name (self, cmdline.get_volume.name,
+          &cmdline.get_volume.id))
+    return;
+
   streams = get_volume_streams (self, cmdline.get_volume.id,
       cmdline.get_volume.stream, FALSE, &error);
   if (!streams) {
@@ -1089,7 +1152,8 @@ inspect_parse_positional (gint argc, gchar ** argv, GError **error)
     return FALSE;
   }
 
-  return parse_id (true, true, argv[2], &cmdline.inspect.id, error);
+  return parse_id (true, true, cmdline.inspect.is_name, argv[2],
+      &cmdline.inspect.id, &cmdline.inspect.name, error);
 }
 
 static gboolean
@@ -1384,6 +1448,10 @@ inspect_run (WpCtl * self)
   guint32 id;
 
 
+  if (!resolve_object_name (self, cmdline.inspect.name,
+          &cmdline.inspect.id))
+    return;
+
   if (!translate_id (def_streams_api, cmdline.inspect.id, &id, &error)) {
     fprintf(stderr, "Translate ID error: %s\n\n", error->message);
     goto out_err;
@@ -1416,7 +1484,8 @@ set_default_parse_positional (gint argc, gchar ** argv, GError **error)
     return FALSE;
   }
 
-  return parse_id (false, false, argv[2], &cmdline.set_default.id, error);
+  return parse_id (false, false, cmdline.set_default.is_name, argv[2],
+      &cmdline.set_default.id, &cmdline.set_default.name, error);
 }
 
 static gboolean
@@ -1452,6 +1521,10 @@ set_default_run (WpCtl * self)
   g_autoptr (GError) error = NULL;
   const gchar *name;
   gboolean found = FALSE;
+
+  if (!resolve_object_name (self, cmdline.set_default.name,
+          &cmdline.set_default.id))
+    return;
 
   def_streams_api = wp_plugin_find (self->core, "default-streams-api");
   if (!def_streams_api) {
@@ -1579,8 +1652,10 @@ set_volume_parse_positional (gint argc, gchar ** argv, GError **error)
   }
 
   if (cmdline.set_volume.is_pid)
-    return parse_pid (argv[2], &cmdline.set_volume.id, error);
-  return parse_id (true, false, argv[2], &cmdline.set_volume.id, error);
+    return parse_pid (cmdline.set_volume.is_name, argv[2],
+        &cmdline.set_volume.id, error);
+  return parse_id (true, false, cmdline.set_volume.is_name, argv[2],
+      &cmdline.set_volume.id, &cmdline.set_volume.name, error);
 }
 
 static gboolean
@@ -1645,6 +1720,10 @@ set_volume_run (WpCtl * self)
   g_autoptr (GPtrArray) streams = NULL;
   gboolean res = TRUE;
 
+  if (!resolve_object_name (self, cmdline.set_volume.name,
+          &cmdline.set_volume.id))
+    return;
+
   streams = get_volume_streams (self, cmdline.set_volume.id,
       cmdline.set_volume.stream, cmdline.set_volume.is_pid, &error);
   if (!streams) {
@@ -1690,8 +1769,10 @@ set_mute_parse_positional (gint argc, gchar ** argv, GError **error)
   }
 
   if (cmdline.set_mute.is_pid)
-    return parse_pid (argv[2], &cmdline.set_mute.id, error);
-  return parse_id (true, false, argv[2], &cmdline.set_mute.id, error);
+    return parse_pid (cmdline.set_mute.is_name, argv[2],
+        &cmdline.set_mute.id, error);
+  return parse_id (true, false, cmdline.set_mute.is_name, argv[2],
+      &cmdline.set_mute.id, &cmdline.set_mute.name, error);
 }
 
 static gboolean
@@ -1741,6 +1822,10 @@ set_mute_run (WpCtl * self)
   g_autoptr (GError) error = NULL;
   g_autoptr (GPtrArray) streams = NULL;
   gboolean res = TRUE;
+
+  if (!resolve_object_name (self, cmdline.set_mute.name,
+          &cmdline.set_mute.id))
+    return;
 
   streams = get_volume_streams (self, cmdline.set_mute.id,
       cmdline.set_mute.stream, cmdline.set_mute.is_pid, &error);
@@ -1885,7 +1970,8 @@ get_profile_parse_positional (gint argc, gchar **argv, GError **error)
   }
 
   /* Profiles belong to Device objects; default node aliases are not valid. */
-  return parse_id (FALSE, FALSE, argv[2], &cmdline.get_profile.id, error);
+  return parse_id (FALSE, FALSE, cmdline.get_profile.is_name, argv[2],
+      &cmdline.get_profile.id, &cmdline.get_profile.name, error);
 }
 
 static gboolean
@@ -1906,10 +1992,15 @@ get_profile_run (WpCtl *self)
   g_autoptr (WpDevice) device = NULL;
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
-  guint32 id = (guint32) cmdline.get_profile.id;
+  guint32 id;
   gint32 active_index;
   guint count = 0;
 
+  if (!resolve_object_name (self, cmdline.get_profile.name,
+          &cmdline.get_profile.id))
+    return;
+
+  id = (guint32) cmdline.get_profile.id;
   device = wp_object_manager_lookup (self->om, WP_TYPE_DEVICE,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "=u", id, NULL);
   if (!device) {
@@ -1979,7 +2070,8 @@ set_profile_parse_positional (gint argc, gchar ** argv, GError **error)
   }
 
   cmdline.set_profile.index = atoi (argv[3]);
-  return parse_id (true, true, argv[2], &cmdline.set_profile.id, error);
+  return parse_id (true, true, cmdline.set_profile.is_name, argv[2],
+      &cmdline.set_profile.id, &cmdline.set_profile.name, error);
 }
 
 static gboolean
@@ -1998,6 +2090,10 @@ set_profile_run (WpCtl * self)
   g_autoptr (WpPipewireObject) proxy = NULL;
   g_autoptr (GError) error = NULL;
   guint32 node_id;
+
+  if (!resolve_object_name (self, cmdline.set_profile.name,
+          &cmdline.set_profile.id))
+    return;
 
   if (!translate_id (def_streams_api, cmdline.set_profile.id, &node_id,
           &error)) {
@@ -2256,7 +2352,8 @@ get_route_parse_positional (gint argc, gchar **argv, GError **error)
   }
 
   /* Default sink/source aliases resolve to node IDs. */
-  return parse_id (TRUE, TRUE, argv[2], &cmdline.get_route.id, error);
+  return parse_id (TRUE, TRUE, cmdline.get_route.is_name, argv[2],
+      &cmdline.get_route.id, &cmdline.get_route.name, error);
 }
 
 static gboolean
@@ -2290,6 +2387,10 @@ get_route_run (WpCtl *self)
   gint32 filtered_logical_device = -1;
   gint32 active_profile = -1;
   guint shown = 0;
+
+  if (!resolve_object_name (self, cmdline.get_route.name,
+          &cmdline.get_route.id))
+    return;
 
   if (!translate_id (def_streams_api, cmdline.get_route.id, &id, &error)) {
     fprintf (stderr, "ID error: %s\n", error->message);
@@ -2471,7 +2572,8 @@ set_route_parse_positional (gint argc, gchar ** argv, GError **error)
   }
 
   cmdline.set_route.index = atoi (argv[3]);
-  return parse_id (true, true, argv[2], &cmdline.set_route.id, error);
+  return parse_id (true, true, cmdline.set_route.is_name, argv[2],
+      &cmdline.set_route.id, &cmdline.set_route.name, error);
 }
 
 static gboolean
@@ -2491,6 +2593,10 @@ set_route_run (WpCtl * self)
   g_autoptr (WpPipewireObject) device_proxy = NULL;
   g_autoptr (GError) error = NULL;
   guint32 node_id;
+
+  if (!resolve_object_name (self, cmdline.set_route.name,
+          &cmdline.set_route.id))
+    return;
 
   if (!translate_id (def_streams_api, cmdline.set_route.id, &node_id, &error)) {
     fprintf(stderr, "Translate ID error: %s\n\n", error->message);
@@ -3090,10 +3196,6 @@ reset_run (WpCtl * self)
 
 #define N_ENTRIES 7
 
-#define NAME_ENTRY \
-  { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE, &id_name.is_name, \
-    "Treats ID as an object name", NULL }
-
 static const struct subcommand {
   /* the name to match on the command line */
   const gchar *name;
@@ -3153,7 +3255,9 @@ static const struct subcommand {
         &cmdline.get_volume.stream,
         "Only uses the audio stream of ID with this port group",
         "PORT_GROUP" },
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.get_volume.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = get_volume_parse_positional,
@@ -3171,7 +3275,9 @@ static const struct subcommand {
         "Show objects that are referenced in properties", NULL },
       { "associated", 'a', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
         &cmdline.inspect.show_associated, "Show associated objects", NULL },
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.inspect.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = inspect_parse_positional,
@@ -3189,7 +3295,9 @@ static const struct subcommand {
         &cmdline.set_default.stream,
         "Only sets the stream of ID with this port group as default",
         "PORT_GROUP" },
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.set_default.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = set_default_parse_positional,
@@ -3216,7 +3324,9 @@ static const struct subcommand {
         &cmdline.set_volume.stream,
         "Only uses the audio stream of ID with this port group",
         "PORT_GROUP" },
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.set_volume.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = set_volume_parse_positional,
@@ -3236,7 +3346,9 @@ static const struct subcommand {
         &cmdline.set_mute.stream,
         "Only uses the audio stream of ID with this port group",
         "PORT_GROUP" },
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.set_mute.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = set_mute_parse_positional,
@@ -3249,7 +3361,9 @@ static const struct subcommand {
     .summary = "Shows active and available profiles for a device",
     .description = NULL,
     .entries = {
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.get_profile.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = get_profile_parse_positional,
@@ -3262,7 +3376,9 @@ static const struct subcommand {
     .summary = "Sets the profile of ID to INDEX (integer, 0 is 'off')",
     .description = NULL,
     .entries = {
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.set_profile.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = set_profile_parse_positional,
@@ -3275,7 +3391,9 @@ static const struct subcommand {
     .summary = "Shows active and available routes for a device or node",
     .description = NULL,
     .entries = {
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.get_route.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = get_route_parse_positional,
@@ -3288,7 +3406,9 @@ static const struct subcommand {
     .summary = "Sets the route of ID to INDEX (integer, 0 is 'off')",
     .description = NULL,
     .entries = {
-      NAME_ENTRY,
+      { "name", 'n', G_OPTION_FLAG_NONE, G_OPTION_ARG_NONE,
+        &cmdline.set_route.is_name,
+        "Treats ID as the object name", NULL },
       { NULL }
     },
     .parse_positional = set_route_parse_positional,
@@ -3372,23 +3492,6 @@ static const struct subcommand {
   },
 };
 
-    /* couns objects with the same name so we can refuse to guess which one is meant */
-static guint
-count_named (WpObjectManager * om, GType type, const gchar * key, guint32 * id)
-{
-  g_autoptr (WpIterator) it = wp_object_manager_new_filtered_iterator (om,
-      type, WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, key, "=s", id_name.name,
-      NULL);
-  g_auto (GValue) val = G_VALUE_INIT;
-  guint n = 0;
-
-  for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
-    *id = wp_proxy_get_bound_id (WP_PROXY (g_value_get_object (&val)));
-    n++;
-  }
-  return n;
-}
-
 static void
 on_om_installed (WpObjectManager * om, GAsyncResult * res, WpCtl * ctl)
 {
@@ -3399,20 +3502,6 @@ on_om_installed (WpObjectManager * om, GAsyncResult * res, WpCtl * ctl)
     ctl->exit_code = 1;
     g_main_loop_quit (ctl->loop);
     return;
-  }
-
-  if (id_name.name) {
-    guint32 id = 0;
-    guint n = count_named (om, WP_TYPE_NODE, "node.name", &id) +
-        count_named (om, WP_TYPE_DEVICE, "device.name", &id);
-    if (n != 1) {
-      fprintf (stderr, n ? "Several objects are named '%s', use an ID\n" :
-          "No object named '%s'\n", id_name.name);
-      ctl->exit_code = 3;
-      g_main_loop_quit (ctl->loop);
-      return;
-    }
-    *id_name.id = id;
   }
 
   ctl->run (ctl);
