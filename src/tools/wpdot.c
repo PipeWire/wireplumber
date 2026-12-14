@@ -231,9 +231,6 @@ wp_dot_prepare (WpDot * self, GError ** error)
   wp_object_manager_add_interest (self->om, WP_TYPE_NODE, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_NODE,
       WP_OBJECT_FEATURES_ALL);
-  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
-  wp_object_manager_request_object_features (self->om, WP_TYPE_STREAM,
-      WP_OBJECT_FEATURES_ALL);
   wp_object_manager_add_interest (self->om, WP_TYPE_STREAM_LINK, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_STREAM_LINK,
       WP_OBJECT_FEATURES_ALL);
@@ -245,10 +242,10 @@ wp_dot_emit_node (WpDot *self, FILE *out, WpNode *node)
 {
   g_autoptr (WpProperties) node_props = NULL;
   g_autoptr (WpProperties) pw_node_props = NULL;
+  g_autoptr (WpPlugin) sm = NULL;
   g_autoptr (WpIterator) sit = NULL;
   g_auto (GValue) sval = G_VALUE_INIT;
   guint32 node_id;
-  gboolean has_streams = FALSE;
 
   node_props = wp_global_proxy_get_global_properties (WP_GLOBAL_PROXY (node));
   if (self->show_pipewire_object_properties)
@@ -257,18 +254,12 @@ wp_dot_emit_node (WpDot *self, FILE *out, WpNode *node)
   if (node_id == SPA_ID_INVALID)
     return;
 
-  sit = wp_object_manager_new_filtered_iterator (self->om, WP_TYPE_STREAM, NULL);
-  for (; wp_iterator_next (sit, &sval); g_value_unset (&sval)) {
-    WpStream *stream = g_value_get_object (&sval);
-    g_autoptr (WpNode) snode = wp_stream_get_node (stream);
-    if (snode == node) {
-      has_streams = TRUE;
-      g_value_unset (&sval);
-      break;
-    }
-  }
-  if (!has_streams)
+  sm = wp_plugin_find (self->core, "stream-manager");
+  sit = wp_stream_manager_new_node_streams_iterator (WP_STREAM_MANAGER (sm),
+      node);
+  if (!wp_iterator_next (sit, &sval))
     return;
+  g_value_unset (&sval);
 
   fprintf (out, "    subgraph cluster_%u {\n", node_id);
   fprintf (out, "        style=\"rounded,filled\";\n");
@@ -321,18 +312,13 @@ wp_dot_emit_node (WpDot *self, FILE *out, WpNode *node)
   }
   fprintf (out, "            </TABLE>>;\n");
 
-  g_clear_pointer (&sit, wp_iterator_unref);
-  sit = wp_object_manager_new_filtered_iterator (self->om, WP_TYPE_STREAM, NULL);
+  wp_iterator_reset (sit);
   for (; wp_iterator_next (sit, &sval); g_value_unset (&sval)) {
     WpStream *stream = g_value_get_object (&sval);
-    g_autoptr (WpNode) snode = wp_stream_get_node (stream);
     g_autoptr (WpIterator) pit = NULL;
     g_auto (GValue) pval = G_VALUE_INIT;
     const gchar *port_group;
     WpDirection dir;
-
-    if (snode != node)
-      continue;
 
     port_group = wp_stream_get_port_group (stream);
     dir = wp_stream_get_direction (stream);
