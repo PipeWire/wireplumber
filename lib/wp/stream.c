@@ -1747,8 +1747,9 @@ update_audio_enum_format_info (WpAudioStream *self, WpIterator *it)
 }
 
 /*
- * Reads the supported formats from the internalFormat of the EnumPortConfig
- * params that belong to this stream. A node with several streams has no node
+ * Reads the supported formats from the format of the EnumPortConfig params
+ * that belong to this stream, falling back to internalFormat, which also gives
+ * the encoded formats for passthrough. A node with several streams has no node
  * level EnumFormat and advertises the formats of each stream this way, with
  * one EnumPortConfig per format.
  */
@@ -1767,6 +1768,8 @@ update_audio_enum_port_config_format_info (WpAudioStream *self,
     enum spa_direction dir = SPA_DIRECTION_INPUT;
     const gchar *port_group = NULL;
     g_autoptr (WpSpaPod) format = NULL;
+    g_autoptr (WpSpaPod) internal_format = NULL;
+    guint32 msubtype = 0;
 
     if (!wp_spa_pod_is_object (param) ||
         !wp_spa_pod_get_object (param, NULL,
@@ -1777,15 +1780,24 @@ update_audio_enum_port_config_format_info (WpAudioStream *self,
     /* The "group" and "internalFormat" keys are not in a released pipewire
        yet, see spa/param/port-config.h, so we name them by their raw ids */
     wp_spa_pod_get_object (param, NULL,
+        "format", "?P", &format,
         "id-00000006", "?s", &port_group,
-        "id-00000007", "?P", &format,
+        "id-00000007", "?P", &internal_format,
         NULL);
 
     if ((WpDirection) dir != stream_dir ||
-        g_strcmp0 (stream_port_group, port_group) != 0 || !format)
+        g_strcmp0 (stream_port_group, port_group) != 0)
       continue;
 
-    audio_stream_add_supported_format (self, format);
+    /* format is what the converter takes for DSP and convert modes, while
+       internalFormat is the stream's own format, used for passthrough */
+    if (format)
+      audio_stream_add_supported_format (self, format);
+    if (internal_format && (!format ||
+        (wp_spa_pod_get_object (internal_format, NULL,
+            "mediaSubtype", "I", &msubtype, NULL) &&
+         msubtype != SPA_MEDIA_SUBTYPE_raw)))
+      audio_stream_add_supported_format (self, internal_format);
   }
 
   return audio_stream_finish_supported_formats (self);
@@ -2127,7 +2139,7 @@ wp_audio_stream_enable_active (WpStream *stream, WpTransition *transition)
 
   /* Enum EnumFormat to see what formats the stream supports. A node with
    * several streams has no EnumFormat; it advertises the formats of each
-   * stream in the internalFormat of its EnumPortConfig instead */
+   * stream in its EnumPortConfig params instead */
   if (node_has_readable_param (node, "EnumFormat")) {
     wp_debug_object (self, "enumerating EnumFormat params on activation...");
     wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node), "EnumFormat",
