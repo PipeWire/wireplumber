@@ -10,10 +10,10 @@
 local cutils = require ("common-utils")
 
 local module = {}
+local audio_interest = Interest { type = "AudioStream" }
+local video_interest = Interest { type = "VideoStream" }
 
 function module.get_media_type (stream)
-  local audio_interest = Interest { type = "AudioStream" }
-  local video_interest = Interest { type = "VideoStream" }
   if audio_interest:matches (stream) then
     return "Audio"
   elseif video_interest:matches (stream) then
