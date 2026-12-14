@@ -232,7 +232,7 @@ test_link_error (TestFixture *f, gconstpointer data)
   g_assert_nonnull (proxy);
   g_assert_false (test_object_activate_full (f->base.context, WP_OBJECT (proxy),
       WP_OBJECT_FEATURES_ALL, NULL, &error));
-  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED);
+  g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
 }
 
 static WpLink *
@@ -259,7 +259,7 @@ unref_on_activate_error (WpObject * object, GAsyncResult * res,
   g_autoptr (GError) error = NULL;
 
   g_assert_false (wp_object_activate_finish (object, res, &error));
-  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED);
+  g_assert_error (error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT);
   g_assert_nonnull (strstr (error->message, "unknown output port"));
   g_object_unref (object);
   g_main_loop_quit (f->base.loop);
