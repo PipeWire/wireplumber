@@ -305,20 +305,34 @@ run_nodes_by_pid (WpObjectManager *om, guint32 pid,
   return res;
 }
 
+static WpIterator *
+new_node_streams_iterator (WpCtl *self, WpNode *node)
+{
+  g_autoptr (WpPlugin) sm = wp_plugin_find (self->core, "stream-manager");
+  return wp_stream_manager_new_node_streams_iterator (WP_STREAM_MANAGER (sm),
+      node);
+}
+
 /* volume streams */
 
 static void
-add_node_audio_streams (WpObjectManager *om, guint32 node_id,
-    const gchar *port_group, GPtrArray *streams)
+add_node_audio_streams (WpCtl *self, guint32 node_id, const gchar *port_group,
+    GPtrArray *streams)
 {
+  g_autoptr (WpNode) node = NULL;
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
 
-  it = wp_object_manager_new_filtered_iterator (om, WP_TYPE_AUDIO_STREAM, NULL);
+  node = wp_object_manager_lookup (self->om, WP_TYPE_NODE,
+      WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "=u", node_id, NULL);
+  if (!node)
+    return;
+
+  it = new_node_streams_iterator (self, node);
   for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
     WpStream *stream = g_value_get_object (&val);
 
-    if (wp_stream_get_node_bound_id (stream) != node_id)
+    if (!WP_IS_AUDIO_STREAM (stream))
       continue;
     if (port_group && g_strcmp0 (port_group, wp_stream_get_port_group (stream)))
       continue;
@@ -329,7 +343,7 @@ add_node_audio_streams (WpObjectManager *om, guint32 node_id,
 
 struct volume_streams_context
 {
-  WpObjectManager *om;
+  WpCtl *self;
   const gchar *port_group;
   GPtrArray *streams;
 };
@@ -340,7 +354,7 @@ add_node_audio_streams_cb (const GValue *node_val, GValue *ret, gpointer data)
   struct volume_streams_context *context = data;
   WpProxy *node = g_value_get_object (node_val);
 
-  add_node_audio_streams (context->om, wp_proxy_get_bound_id (node),
+  add_node_audio_streams (context->self, wp_proxy_get_bound_id (node),
       context->port_group, context->streams);
   return TRUE;
 }
@@ -369,12 +383,12 @@ get_volume_streams (WpCtl *self, guint64 id, const gchar *port_group,
     if (!port_group)
       g_ptr_array_add (streams, g_steal_pointer (&stream));
     else
-      add_node_audio_streams (self->om, node_id, port_group, streams);
+      add_node_audio_streams (self, node_id, port_group, streams);
   } else if (is_pid) {
-    struct volume_streams_context context = { self->om, port_group, streams };
+    struct volume_streams_context context = { self, port_group, streams };
     run_nodes_by_pid (self->om, node_id, add_node_audio_streams_cb, &context);
   } else {
-    add_node_audio_streams (self->om, node_id, port_group, streams);
+    add_node_audio_streams (self, node_id, port_group, streams);
   }
 
   if (streams->len == 0) {
@@ -413,7 +427,6 @@ status_prepare (WpCtl * self, GError ** error)
   wp_object_manager_request_object_features (self->om, WP_TYPE_GLOBAL_PROXY,
       WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
   wp_object_manager_add_interest (self->om, WP_TYPE_METADATA, NULL);
-  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
   return TRUE;
 }
 
@@ -546,14 +559,14 @@ print_node_streams (WpCtl *self, WpPipewireObject *node, GType type,
   const gchar *name = get_node_display_name (node,
       cmdline.status.display_nicknames, cmdline.status.display_names);
 
-  it = wp_object_manager_new_filtered_iterator (self->om, type, NULL);
+  it = new_node_streams_iterator (self, WP_NODE (node));
   for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
     WpStream *stream = g_value_get_object (&val);
     const gchar *port_group;
     g_autofree gchar *label = NULL;
     gboolean is_default;
 
-    if (wp_stream_get_node_bound_id (stream) != node_id ||
+    if (!G_TYPE_CHECK_INSTANCE_TYPE (stream, type) ||
         wp_stream_get_shape (stream) != shape)
       continue;
 
@@ -597,21 +610,17 @@ node_has_media (WpCtl *self, WpPipewireObject *node, const gchar *media_type)
 {
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) val = G_VALUE_INIT;
-  guint32 id = wp_proxy_get_bound_id (WP_PROXY (node));
   const gchar *media_class =
       wp_pipewire_object_get_property (node, PW_KEY_MEDIA_CLASS);
 
   if (media_class && strstr (media_class, media_type))
     return TRUE;
 
-  it = wp_object_manager_new_filtered_iterator (self->om, WP_TYPE_STREAM, NULL);
+  it = new_node_streams_iterator (self, WP_NODE (node));
   for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
     WpStream *stream = g_value_get_object (&val);
     g_autoptr (WpProperties) props = NULL;
     const gchar *stream_type, *stream_class;
-
-    if (wp_stream_get_node_bound_id (stream) != id)
-      continue;
 
     props = wp_stream_get_properties (stream);
     stream_type = wp_properties_get (props, PW_KEY_MEDIA_TYPE);
@@ -871,7 +880,6 @@ list_prepare (WpCtl * self, GError ** error)
   wp_object_manager_add_interest (self->om, WP_TYPE_DEVICE, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_NODE, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_METADATA, NULL);
-  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_GLOBAL_PROXY,
       WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
   return TRUE;
@@ -1019,8 +1027,6 @@ get_volume_parse_positional (gint argc, gchar ** argv, GError **error)
 static gboolean
 get_volume_prepare (WpCtl * self, GError ** error)
 {
-  /* the volume is set on the audio streams of the node */
-  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_NODE, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_GLOBAL_PROXY,
       WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
@@ -1089,11 +1095,6 @@ inspect_parse_positional (gint argc, gchar ** argv, GError **error)
 static gboolean
 inspect_prepare (WpCtl * self, GError ** error)
 {
-  /* the streams of a node are shown with its associated objects */
-  if (cmdline.inspect.show_associated) {
-    wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
-  }
-
   /* collect all objects */
   wp_object_manager_add_interest (self->om, WP_TYPE_GLOBAL_PROXY, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_GLOBAL_PROXY,
@@ -1210,16 +1211,14 @@ stream_has_any_port (WpStream * stream, guint32 port_id)
 }
 
 static gboolean
-node_streams_have_port (WpCtl * self, guint32 node_id, guint32 port_id)
+node_streams_have_port (WpCtl * self, WpNode * node, guint32 port_id)
 {
-  g_autoptr (WpIterator) it =
-      wp_object_manager_new_filtered_iterator (self->om, WP_TYPE_STREAM, NULL);
+  g_autoptr (WpIterator) it = new_node_streams_iterator (self, node);
   g_auto (GValue) item = G_VALUE_INIT;
 
   for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
     WpStream *stream = g_value_get_object (&item);
-    if (wp_stream_get_node_bound_id (stream) == node_id &&
-        stream_has_any_port (stream, port_id))
+    if (stream_has_any_port (stream, port_id))
       return TRUE;
   }
   return FALSE;
@@ -1344,8 +1343,8 @@ inspect_print_object (WpCtl * self, WpProxy * proxy, guint nest_level,
         WpProxy *assoc_proxy = g_value_get_object (&item);
 
         /* the ports of a stream are printed with that stream */
-        if (WP_IS_PORT (assoc_proxy) && node_streams_have_port (self,
-                wp_proxy_get_bound_id (proxy),
+        if (WP_IS_NODE (proxy) && WP_IS_PORT (assoc_proxy) &&
+            node_streams_have_port (self, WP_NODE (proxy),
                 wp_proxy_get_bound_id (assoc_proxy)))
           continue;
 
@@ -1355,15 +1354,10 @@ inspect_print_object (WpCtl * self, WpProxy * proxy, guint nest_level,
       /* the streams are not pipewire objects, so look them up separately */
       if (WP_IS_NODE (proxy)) {
         g_autoptr (WpIterator) stream_it =
-            wp_object_manager_new_filtered_iterator (self->om,
-                WP_TYPE_STREAM, NULL);
+            new_node_streams_iterator (self, WP_NODE (proxy));
 
-        for (; wp_iterator_next (stream_it, &item); g_value_unset (&item)) {
-          WpStream *stream = g_value_get_object (&item);
-          if (wp_stream_get_node_bound_id (stream) ==
-              wp_proxy_get_bound_id (proxy))
-            g_ptr_array_add (assoc_objects, g_object_ref (stream));
-        }
+        for (; wp_iterator_next (stream_it, &item); g_value_unset (&item))
+          g_ptr_array_add (assoc_objects, g_value_dup_object (&item));
       }
 
       for (guint i = 0; i < assoc_objects->len; i++) {
@@ -1428,8 +1422,6 @@ set_default_parse_positional (gint argc, gchar ** argv, GError **error)
 static gboolean
 set_default_prepare (WpCtl * self, GError ** error)
 {
-  /* the default media classes are taken from the streams of the node */
-  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_NODE, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_NODE,
       WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
@@ -1488,13 +1480,11 @@ set_default_run (WpCtl * self)
 
   /* without a port group, the first stream of each default media class is
    * set as the default stream of that class */
-  it = wp_object_manager_new_filtered_iterator (self->om, WP_TYPE_STREAM, NULL);
+  it = new_node_streams_iterator (self, WP_NODE (proxy));
   for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
     WpStream *stream = g_value_get_object (&val);
     gint i;
 
-    if (wp_stream_get_node_bound_id (stream) != id)
-      continue;
     if (cmdline.set_default.stream && g_strcmp0 (cmdline.set_default.stream,
             wp_stream_get_port_group (stream)))
       continue;
@@ -1596,8 +1586,6 @@ set_volume_parse_positional (gint argc, gchar ** argv, GError **error)
 static gboolean
 set_volume_prepare (WpCtl * self, GError ** error)
 {
-  /* the volume is set on the audio streams of the node */
-  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_NODE, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_CLIENT, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_GLOBAL_PROXY,
@@ -1709,8 +1697,6 @@ set_mute_parse_positional (gint argc, gchar ** argv, GError **error)
 static gboolean
 set_mute_prepare (WpCtl * self, GError ** error)
 {
-  /* the mute is set on the audio streams of the node */
-  wp_object_manager_add_interest (self->om, WP_TYPE_STREAM, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_NODE, NULL);
   wp_object_manager_add_interest (self->om, WP_TYPE_CLIENT, NULL);
   wp_object_manager_request_object_features (self->om, WP_TYPE_GLOBAL_PROXY,
