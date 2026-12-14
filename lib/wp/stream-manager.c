@@ -586,3 +586,27 @@ wp_stream_manager_class_init (WpStreamManagerClass * klass)
   plugin_class->disable = wp_stream_manager_disable;
 }
 
+/*!
+ * \brief Iterates through all the streams of the given node
+ * \ingroup wpstreammanager
+ * \since 0.6.0
+ * \param self the stream manager
+ * \param node the node
+ * \returns (transfer full): a WpIterator that iterates over the WpStream
+ *   objects of the node
+ */
+WpIterator *
+wp_stream_manager_new_node_streams_iterator (WpStreamManager * self,
+    WpNode * node)
+{
+  GPtrArray *streams;
+
+  g_return_val_if_fail (WP_IS_STREAM_MANAGER (self), NULL);
+  g_return_val_if_fail (WP_IS_NODE (node), NULL);
+
+  streams = g_hash_table_lookup (self->node_streams, node);
+  streams = streams ?
+      g_ptr_array_copy (streams, (GCopyFunc) g_object_ref, NULL) :
+      g_ptr_array_new_with_free_func (g_object_unref);
+  return wp_iterator_new_ptr_array (streams, WP_TYPE_STREAM);
+}

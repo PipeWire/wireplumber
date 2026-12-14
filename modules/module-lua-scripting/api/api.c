@@ -2034,6 +2034,27 @@ static const luaL_Reg stream_link_methods[] = {
   { NULL, NULL }
 };
 
+/* WpStreamManager */
+
+static int
+stream_manager_iterate_node_streams (lua_State *L)
+{
+  WpNode *node = wplua_checkobject (L, 1, WP_TYPE_NODE);
+  g_autoptr (WpStreamManager) sm = WP_STREAM_MANAGER (
+      wp_plugin_find (get_wp_core (L), "stream-manager"));
+  g_autoptr (WpIterator) it = NULL;
+
+  if (sm)
+    it = wp_stream_manager_new_node_streams_iterator (sm, node);
+
+  return push_wpiterator (L, g_steal_pointer (&it));
+}
+
+static const luaL_Reg stream_manager_methods[] = {
+  { "iterate_node_streams", stream_manager_iterate_node_streams },
+  { NULL, NULL }
+};
+
 /* WpStreamLinkManager */
 
 static int
@@ -4274,6 +4295,9 @@ wp_lua_scripting_api_init (lua_State *L)
 
   luaL_newlib (L, settings_methods);
   lua_setglobal (L, "WpSettings");
+
+  luaL_newlib (L, stream_manager_methods);
+  lua_setglobal (L, "WpStreamManager");
 
   luaL_newlib (L, stream_link_manager_methods);
   lua_setglobal (L, "WpStreamLinkManager");

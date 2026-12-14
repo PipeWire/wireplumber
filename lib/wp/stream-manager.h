@@ -10,6 +10,8 @@
 #define __WIREPLUMBER_STREAM_MANAGER_H__
 
 #include "plugin.h"
+#include "node.h"
+#include "iterator.h"
 
 G_BEGIN_DECLS
 
@@ -22,6 +24,10 @@ G_BEGIN_DECLS
 WP_API
 G_DECLARE_FINAL_TYPE (WpStreamManager, wp_stream_manager, WP, STREAM_MANAGER,
     WpPlugin)
+
+WP_API
+WpIterator * wp_stream_manager_new_node_streams_iterator (
+    WpStreamManager * self, WpNode * node);
 
 G_END_DECLS
 

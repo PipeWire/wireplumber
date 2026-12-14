@@ -291,6 +291,7 @@ SANDBOX_EXPORT = {
   LocalModule = WpImplModule_new,
   ImplMetadata = WpImplMetadata_new,
   Settings = WpSettings,
+  StreamManager = WpStreamManager,
   StreamLinkManager = WpStreamLinkManager,
   Conf = WpConf,
   JsonUtils = JsonUtils,

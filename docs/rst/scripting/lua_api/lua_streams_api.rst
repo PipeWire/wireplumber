@@ -434,3 +434,17 @@ VideoStream methods
 ``VideoStream`` adds nothing to ``Stream``. Video ports are not configured by
 WirePlumber, so there is no equivalent of the ``AudioStream`` methods above,
 and ``iterate_supported_enc_formats`` is always empty.
+
+StreamManager functions
+-----------------------
+
+This function is static; the underlying ``WpStreamManager`` object is looked
+up automatically.
+
+.. function:: StreamManager.iterate_node_streams(node)
+
+   Binds :c:func:`wp_stream_manager_new_node_streams_iterator`
+
+   :param node: the node
+   :returns: the streams of the node
+   :rtype: :ref:`Iterator <lua_iterator_api>` of Stream
