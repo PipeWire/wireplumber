@@ -307,16 +307,16 @@ local function rescanFilters (om, metadata_om)
   for stream in om:iterate { type = "Stream" } do
     local filter = {}
 
-    -- Only handle filter streams, which are the ones with a peer
-    filter.stream = stream_utils.get_filter_peer (stream, om)
-    if filter.stream == nil then
-      goto skip_stream
-    end
-
     -- Only handle the main filter streams, which are the ones shaped as a
     -- sink or a source
     local shape = stream:get_shape ()
     if shape ~= StreamShape.SINK and shape ~= StreamShape.SOURCE then
+      goto skip_stream
+    end
+
+    -- Only handle filter streams, which are the ones with a peer
+    filter.stream = stream_utils.get_filter_peer (stream, om)
+    if filter.stream == nil then
       goto skip_stream
     end
 
