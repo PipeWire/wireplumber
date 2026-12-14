@@ -433,7 +433,8 @@ on_transition_completed (WpTransition * transition, GParamSpec * param,
 
   /* abort activation if a transition failed */
   if (wp_transition_had_error (transition)) {
-    wp_object_abort_activation (self, "a transition failed");
+    wp_object_abort_activation_new_error (self, WP_DOMAIN_LIBRARY,
+        WP_LIBRARY_ERROR_OPERATION_FAILED, "a transition failed");
     return;
   }
 
@@ -570,11 +571,11 @@ wp_object_deactivate (WpObject * self, WpObjectFeatures features)
  *
  * \ingroup wpobject
  * \param self the object
- * \param msg the message used in the transition error
- * \since 0.4.6
+ * \param error (transfer full): the transition error
+ * \since 0.6.0
  */
 void
-wp_object_abort_activation (WpObject * self, const gchar *msg)
+wp_object_abort_activation (WpObject * self, GError * error)
 {
   WpObjectPrivate *priv;
   g_autoptr (WpTransition) t = NULL;
@@ -588,9 +589,8 @@ wp_object_abort_activation (WpObject * self, const gchar *msg)
   /* abort ongoing transition if any */
   t = g_weak_ref_get (&priv->ongoing_transition);
   if (t && !wp_transition_get_completed (t)) {
-    wp_transition_return_error (t, g_error_new (WP_DOMAIN_LIBRARY,
-            WP_LIBRARY_ERROR_OPERATION_FAILED,
-            "Object activation aborted: %s", msg));
+    g_prefix_error (&error, "Object activation aborted: ");
+    wp_transition_return_error (t, error);
     return;
   }
 
@@ -598,8 +598,54 @@ wp_object_abort_activation (WpObject * self, const gchar *msg)
   if (!g_queue_is_empty (priv->transitions)) {
     WpTransition *next = g_queue_pop_head (priv->transitions);
     g_weak_ref_set (&priv->ongoing_transition, next);
-    wp_object_abort_activation (self, msg);
+    wp_object_abort_activation (self, error);
+    return;
   }
+
+  g_error_free (error);
+}
+
+/*!
+ * \brief Aborts the current object activation with a new error built from
+ * \a domain, \a code and \a format.
+ *
+ * \ingroup wpobject
+ * \param self the object
+ * \param domain the error domain
+ * \param code the error code
+ * \param format printf()-style format for the error message
+ * \param ... arguments for \a format
+ * \since 0.6.0
+ */
+void
+wp_object_abort_activation_new_error (WpObject * self, GQuark domain,
+    gint code, const gchar * format, ...)
+{
+  va_list args;
+
+  va_start (args, format);
+  wp_object_abort_activation_new_error_valist (self, domain, code, format,
+      args);
+  va_end (args);
+}
+
+/*!
+ * \brief Like wp_object_abort_activation_new_error(), but takes a va_list.
+ *
+ * \ingroup wpobject
+ * \param self the object
+ * \param domain the error domain
+ * \param code the error code
+ * \param format printf()-style format for the error message
+ * \param args arguments for \a format
+ * \since 0.6.0
+ */
+void
+wp_object_abort_activation_new_error_valist (WpObject * self, GQuark domain,
+    gint code, const gchar * format, va_list args)
+{
+  wp_object_abort_activation (self,
+      g_error_new_valist (domain, code, format, args));
 }
 
 /*!

@@ -417,7 +417,8 @@ abort_load (struct async_load_data * d)
 {
   g_assert_false (wp_object_test_active_features (WP_OBJECT (d->module),
       WP_IMPL_MODULE_FEATURE_LOADED));
-  wp_object_abort_activation (WP_OBJECT (d->module), "test");
+  wp_object_abort_activation_new_error (WP_OBJECT (d->module),
+      WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED, "test");
   d->checked = TRUE;
   return G_SOURCE_REMOVE;
 }
@@ -540,7 +541,8 @@ test_impl_module_load_twice_error (TestFixture * f, gconstpointer data)
 static gboolean
 abort_and_reactivate (struct async_load_data * d)
 {
-  wp_object_abort_activation (WP_OBJECT (d->module), "test");
+  wp_object_abort_activation_new_error (WP_OBJECT (d->module),
+      WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED, "test");
   wp_object_activate (WP_OBJECT (d->module), WP_IMPL_MODULE_FEATURE_LOADED,
       NULL, (GAsyncReadyCallback) on_module_loaded, &d->checked);
   return G_SOURCE_REMOVE;

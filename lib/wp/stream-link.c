@@ -828,7 +828,8 @@ wp_stream_link_deactivate (WpObject * object, WpObjectFeatures features)
 
   /* Fail an activation still in progress, or its callback never runs. Its
    * error step tears down what it has set up so far */
-  wp_object_abort_activation (object, "stream link deactivated");
+  wp_object_abort_activation_new_error (object, WP_DOMAIN_LIBRARY,
+      WP_LIBRARY_ERROR_OPERATION_FAILED, "stream link deactivated");
 
   if (features & current & WP_STREAM_LINK_FEATURE_ACTIVE)
     stream_link_teardown (self);

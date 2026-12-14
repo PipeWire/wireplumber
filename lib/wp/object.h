@@ -117,7 +117,16 @@ void wp_object_deactivate (WpObject * self, WpObjectFeatures features);
 /* for subclasses only */
 
 WP_API
-void wp_object_abort_activation (WpObject * self, const gchar *msg);
+void wp_object_abort_activation (WpObject * self, GError * error);
+
+WP_API
+void wp_object_abort_activation_new_error (WpObject * self, GQuark domain,
+    gint code, const gchar * format, ...) G_GNUC_PRINTF (4, 5);
+
+WP_API
+void wp_object_abort_activation_new_error_valist (WpObject * self,
+    GQuark domain, gint code, const gchar * format, va_list args)
+    G_GNUC_PRINTF (4, 0);
 
 WP_API
 void wp_object_update_features (WpObject * self, WpObjectFeatures activated,

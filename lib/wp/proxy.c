@@ -162,7 +162,8 @@ on_proxy_destroyed (WpProxy * self)
 {
   wp_object_update_features (WP_OBJECT (self), 0, WP_PROXY_FEATURE_BOUND);
 
-  wp_object_abort_activation (WP_OBJECT (self), "PipeWire proxy destroyed");
+  wp_object_abort_activation_new_error (WP_OBJECT (self), WP_DOMAIN_LIBRARY,
+      WP_LIBRARY_ERROR_OPERATION_FAILED, "PipeWire proxy destroyed");
 
   g_signal_emit (self, signals[SIGNAL_PW_PROXY_DESTROYED], 0);
 }
@@ -190,7 +191,8 @@ on_proxy_error (WpProxy * self, gint seq, gint res, const gchar * message)
 
   /* abort first, so the activation fails with this message and not with the
      one from the proxy destruction below */
-  wp_object_abort_activation (WP_OBJECT (self), message);
+  wp_object_abort_activation_new_error (WP_OBJECT (self), WP_DOMAIN_LIBRARY,
+      WP_LIBRARY_ERROR_OPERATION_FAILED, "%s", message);
 
   /* we destroy the proxy on error if feature bound is still not enabled */
   wp_proxy_lock (self);

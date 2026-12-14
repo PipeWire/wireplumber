@@ -82,7 +82,8 @@ wp_test_object_deactivate (WpObject * object, WpObjectFeatures features)
 
   /* like WpStreamLink, which fails a pending activation when deactivated */
   if (self->abort_on_deactivate)
-    wp_object_abort_activation (object, "test object deactivated");
+    wp_object_abort_activation_new_error (object, WP_DOMAIN_LIBRARY,
+        WP_LIBRARY_ERROR_OPERATION_FAILED, "test object deactivated");
 
   wp_object_update_features (object, 0, features);
 }

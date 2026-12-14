@@ -116,8 +116,8 @@ static void
 on_connection_disconnected (WpConnection * connection, WpCore * self)
 {
   self->connection_lost = TRUE;
-  wp_object_abort_activation (WP_OBJECT (self),
-      "The connection to PipeWire was lost");
+  wp_object_abort_activation_new_error (WP_OBJECT (self), WP_DOMAIN_LIBRARY,
+      WP_LIBRARY_ERROR_OPERATION_FAILED, "The connection to PipeWire was lost");
 }
 
 static void

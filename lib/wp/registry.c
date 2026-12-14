@@ -9,6 +9,7 @@
 #include "private/registry.h"
 #include "private/object-manager.h"
 #include "log.h"
+#include "error.h"
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-registry")
 
@@ -835,7 +836,9 @@ wp_global_rm_flag (WpGlobal *global, guint rm_flag)
       wp_object_deactivate (WP_OBJECT (proxy), WP_PROXY_FEATURE_BOUND);
 
       /* stop all in-progress activations */
-      wp_object_abort_activation (WP_OBJECT (proxy), "PipeWire proxy removed");
+      wp_object_abort_activation_new_error (WP_OBJECT (proxy),
+          WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
+          "PipeWire proxy removed");
 
       /* if the proxy is not owning the global, unref it */
       if (global->flags == 0)
