@@ -16,6 +16,7 @@ local module = {
   -- filters metadata changed and the graph has not been rescanned yet
   rescan_pending = false,
 }
+local has_smart_filters = false
 
 -- Gets a filter metadata value of the stream. The "<key>.<port-group>" key only
 -- applies to that stream, and the "<key>" key to all the streams of the node
@@ -301,6 +302,7 @@ local function rescanFilters (om, metadata_om)
 
   -- Always clear all filters data on rescan
   module.filters = {}
+  has_smart_filters = false
 
   Log.info ("rescanning filters...")
 
@@ -326,6 +328,7 @@ local function rescanFilters (om, metadata_om)
 
     -- Get filter properties
     filter.smart = getFilterSmart (metadata, stream)
+    has_smart_filters = has_smart_filters or filter.smart
     filter.name = getFilterSmartName (metadata, stream)
     filter.disabled = getFilterSmartDisabled (metadata, stream)
     filter.targetable = getFilterSmartTargetable (metadata, stream)
@@ -389,7 +392,7 @@ end
 
 function module.is_filter_smart (direction, stream)
   -- Make sure direction is valid
-  if direction == nil then
+  if direction == nil or not has_smart_filters then
     return false
   end
 

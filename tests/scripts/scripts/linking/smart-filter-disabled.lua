@@ -4,6 +4,7 @@
 
 local tu = require ("test-utils")
 local stream_utils = require ("stream-utils")
+local futils = require ("filter-utils")
 
 Script.async_activation = true
 
@@ -101,7 +102,21 @@ SimpleEventHook {
           tu.getStreamLink (stream, device_node) ~= nil and
           tu.getStreamLink (stream, filter_sink) == nil
     end, function ()
-      Script:finish_activation ()
+      local direction = filter_sink:get_direction ()
+      local node_id = filter_sink:get_node_bound_id ()
+      assert (futils.is_filter_smart (direction, filter_sink))
+
+      filters_metadata:set (node_id, "filter.smart", "Spa:String:JSON", "false")
+      tu.waitUntil (function ()
+        return not futils.is_filter_smart (direction, filter_sink)
+      end, function ()
+        filters_metadata:set (node_id, "filter.smart", "Spa:String:JSON", "true")
+        tu.waitUntil (function ()
+          return futils.is_filter_smart (direction, filter_sink)
+        end, function ()
+          Script:finish_activation ()
+        end)
+      end)
     end)
   end
 }:register ()
