@@ -22,7 +22,6 @@ struct _WpTestObject
   WpObject parent;
   gboolean fail_b;
   GCancellable *cancel_on_fail;
-  gboolean abort_on_deactivate;
   guint n_started;
 };
 
@@ -78,13 +77,6 @@ wp_test_object_activate_execute_step (WpObject * object,
 static void
 wp_test_object_deactivate (WpObject * object, WpObjectFeatures features)
 {
-  WpTestObject *self = WP_TEST_OBJECT (object);
-
-  /* like WpStreamLink, which fails a pending activation when deactivated */
-  if (self->abort_on_deactivate)
-    wp_object_abort_activation_new_error (object, WP_DOMAIN_LIBRARY,
-        WP_LIBRARY_ERROR_OPERATION_FAILED, "test object deactivated");
-
   wp_object_update_features (object, 0, features);
 }
 
@@ -185,8 +177,6 @@ test_cancel_running (TestFixture * self, gconstpointer user_data)
   g_autoptr (GCancellable) cancellable = g_cancellable_new ();
   Result result = { 0 };
 
-  self->object->abort_on_deactivate = GPOINTER_TO_INT (user_data);
-
   /* A is active before the activation that gets cancelled */
   wp_object_activate (object, TEST_FEATURE_A, NULL,
       (GAsyncReadyCallback) on_activated, &result);
@@ -264,16 +254,13 @@ test_cancel_queued (TestFixture * self, gconstpointer user_data)
   result_clear (&second);
 }
 
-/* an object that aborts its activation when it is deactivated: undoing the
-   cancelled activation also fails the one queued behind it, once */
+/* a cancelled activation also fails the one queued behind it, once */
 static void
 test_cancel_running_queued (TestFixture * self, gconstpointer user_data)
 {
   WpObject *object = WP_OBJECT (self->object);
   g_autoptr (GCancellable) cancellable = g_cancellable_new ();
   Result first = { 0 }, second = { 0 };
-
-  self->object->abort_on_deactivate = TRUE;
 
   wp_object_activate (object, TEST_FEATURE_A, cancellable,
       (GAsyncReadyCallback) on_activated, &first);
@@ -393,6 +380,62 @@ test_cancel_dependency (TestFixture * self, gconstpointer user_data)
   result_clear (&result);
 }
 
+/* deactivating an object fails the activation in progress and the ones
+   queued behind it */
+static void
+test_deactivate_running (TestFixture * self, gconstpointer user_data)
+{
+  WpObject *object = WP_OBJECT (self->object);
+  Result first = { 0 }, second = { 0 };
+
+  wp_object_activate (object, TEST_FEATURE_A | TEST_FEATURE_B, NULL,
+      (GAsyncReadyCallback) on_activated, &first);
+  wp_object_activate (object, TEST_FEATURE_A, NULL,
+      (GAsyncReadyCallback) on_activated, &second);
+  iterate (self);
+  complete (self, TEST_FEATURE_A);
+  g_assert_cmpuint (self->object->n_started, ==, 2);
+
+  wp_object_deactivate (object, WP_OBJECT_FEATURES_ALL);
+
+  g_assert_cmpuint (first.n_calls, ==, 1);
+  g_assert_error (first.error, WP_DOMAIN_LIBRARY,
+      WP_LIBRARY_ERROR_OPERATION_FAILED);
+  g_assert_cmpuint (second.n_calls, ==, 1);
+  g_assert_error (second.error, WP_DOMAIN_LIBRARY,
+      WP_LIBRARY_ERROR_OPERATION_FAILED);
+  g_assert_cmpuint (wp_object_get_active_features (object), ==, 0);
+  iterate (self);
+  g_assert_cmpuint (self->object->n_started, ==, 2);
+  result_clear (&first);
+  result_clear (&second);
+}
+
+static void
+on_activated_unref (WpObject * object, GAsyncResult * res,
+    TestFixture * self)
+{
+  g_assert_false (wp_object_activate_finish (object, res, NULL));
+  g_clear_object (&self->object);
+}
+
+/* the activation callback can drop the last reference to the object while
+   it is being deactivated */
+static void
+test_deactivate_unref (TestFixture * self, gconstpointer user_data)
+{
+  WpObject *object = WP_OBJECT (self->object);
+
+  wp_object_activate (object, TEST_FEATURE_A, NULL,
+      (GAsyncReadyCallback) on_activated_unref, self);
+  iterate (self);
+  g_assert_cmpuint (self->object->n_started, ==, 1);
+
+  wp_object_deactivate (object, WP_OBJECT_FEATURES_ALL);
+
+  g_assert_null (self->object);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -401,10 +444,7 @@ main (int argc, char *argv[])
 
   g_test_add ("/wp/object/activate", TestFixture, NULL,
       test_setup, test_activate, test_teardown);
-  g_test_add ("/wp/object/cancel-running", TestFixture, GINT_TO_POINTER (FALSE),
-      test_setup, test_cancel_running, test_teardown);
-  g_test_add ("/wp/object/cancel-running-abort", TestFixture,
-      GINT_TO_POINTER (TRUE),
+  g_test_add ("/wp/object/cancel-running", TestFixture, NULL,
       test_setup, test_cancel_running, test_teardown);
   g_test_add ("/wp/object/cancel-before-start", TestFixture, NULL,
       test_setup, test_cancel_before_start, test_teardown);
@@ -420,6 +460,10 @@ main (int argc, char *argv[])
       test_setup, test_error_cancelled, test_teardown);
   g_test_add ("/wp/object/cancel-dependency", TestFixture, NULL,
       test_setup, test_cancel_dependency, test_teardown);
+  g_test_add ("/wp/object/deactivate-running", TestFixture, NULL,
+      test_setup, test_deactivate_running, test_teardown);
+  g_test_add ("/wp/object/deactivate-unref", TestFixture, NULL,
+      test_setup, test_deactivate_unref, test_teardown);
 
   return g_test_run ();
 }

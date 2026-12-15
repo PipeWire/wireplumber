@@ -105,7 +105,7 @@ wp_feature_activation_transition_execute_step (
     WpObjectFeatures activated =
         wp_object_get_active_features (object) & ~self->active_at_start;
     if (activated)
-      wp_object_deactivate (object, activated);
+      WP_OBJECT_GET_CLASS (object)->deactivate (object, activated);
   }
 }
 
@@ -549,6 +549,8 @@ wp_object_activate_finish (WpObject * self, GAsyncResult * res, GError ** error)
  * This is seldom needed to call manually, but it can be used to save
  * resources if some features are no longer needed.
  *
+ * Any activation in progress is aborted first.
+ *
  * \ingroup wpobject
  * \param self the object
  * \param features the features to deactivate
@@ -560,6 +562,12 @@ wp_object_deactivate (WpObject * self, WpObjectFeatures features)
   g_return_if_fail (WP_OBJECT_GET_CLASS (self)->deactivate);
 
   WpObjectPrivate *priv = wp_object_get_instance_private (self);
+  /* the activation callback can drop the last reference */
+  g_autoptr (WpObject) ref = g_object_ref (self);
+
+  wp_object_abort_activation_new_error (self, WP_DOMAIN_LIBRARY,
+      WP_LIBRARY_ERROR_OPERATION_FAILED, "object deactivated");
+
   WP_OBJECT_GET_CLASS (self)->deactivate (self, features & priv->ft_active);
 }
 

@@ -832,13 +832,9 @@ wp_global_rm_flag (WpGlobal *global, guint rm_flag)
       if (reg)
         wp_registry_notify_rm_object (reg, proxy);
 
-      /* remove FEATURE_BOUND to destroy the underlying pw_proxy */
+      /* remove FEATURE_BOUND to destroy the underlying pw_proxy; this also
+         stops all in-progress activations */
       wp_object_deactivate (WP_OBJECT (proxy), WP_PROXY_FEATURE_BOUND);
-
-      /* stop all in-progress activations */
-      wp_object_abort_activation_new_error (WP_OBJECT (proxy),
-          WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
-          "PipeWire proxy removed");
 
       /* if the proxy is not owning the global, unref it */
       if (global->flags == 0)
