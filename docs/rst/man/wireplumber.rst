@@ -106,9 +106,9 @@ following directories, again from the highest to the lowest priority:
 
 The remaining locations are not searched in any order:
 
-``/usr/lib/wireplumber-0.5/``
+``/usr/lib/wireplumber-0.6/``
   WirePlumber modules, in the compile-time *$libdir*. On multiarch systems this
-  is ``/usr/lib/``\ *<arch-triplet>*\ ``/wireplumber-0.5/``. PipeWire and SPA
+  is ``/usr/lib/``\ *<arch-triplet>*\ ``/wireplumber-0.6/``. PipeWire and SPA
   modules are loaded from PipeWire's own module directories instead.
 
 *$XDG_STATE_HOME*\ ``/wireplumber/``

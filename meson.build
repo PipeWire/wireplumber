@@ -1,5 +1,5 @@
 project('wireplumber', ['c'],
-  version : '0.5.19',
+  version : '0.5.80',
   license : 'MIT',
   meson_version : '>= 0.59.0',
   default_options : [
@@ -14,7 +14,7 @@ wireplumber_version_major = version_arr[0]
 wireplumber_version_minor = version_arr[1]
 wireplumber_version_micro = version_arr[2]
 
-wireplumber_api_version = '0.5'
+wireplumber_api_version = '0.6'
 wireplumber_so_version = '0'
 wireplumber_libversion_minor = wireplumber_version_major.to_int() * 1000 + wireplumber_version_minor.to_int() * 100 + wireplumber_version_micro.to_int()
 wireplumber_libversion = '@0@.@1@.0'.format(wireplumber_so_version, wireplumber_libversion_minor)

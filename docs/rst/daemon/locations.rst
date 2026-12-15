@@ -145,8 +145,8 @@ WirePlumber modules
 
 WirePlumber's default location of its modules is
 ``$libdir/wireplumber-$api_version``, where ``$libdir`` is set at compile time
-by the build system. Typically, it ends up being ``/usr/lib/wireplumber-0.5``
-(or ``/usr/lib/<arch-triplet>/wireplumber-0.5`` on multiarch systems)
+by the build system. Typically, it ends up being ``/usr/lib/wireplumber-0.6``
+(or ``/usr/lib/<arch-triplet>/wireplumber-0.6`` on multiarch systems)
 
 It is possible to override this directory at runtime by setting the
 ``WIREPLUMBER_MODULE_DIR`` environment variable:
