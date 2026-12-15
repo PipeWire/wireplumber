@@ -193,8 +193,8 @@ so in a typical setup this is ``~/.local/state/wireplumber``. The directory is
 created automatically the first time something needs to be saved. Unlike the
 locations described above, this is a single directory and not a search path.
 
-The state files are kept in a sub-directory named after the major and minor
-version of WirePlumber, for example ``~/.local/state/wireplumber/0.6``, so that
+The state files are kept in a sub-directory named after the API version of
+WirePlumber, for example ``~/.local/state/wireplumber/0.6``, so that
 the state of a different WirePlumber version is never loaded.
 
 It is also possible to override the state directory by setting the
