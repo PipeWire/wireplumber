@@ -12,6 +12,7 @@
 -- selected device profile to state file
 
 cutils = require ("common-utils")
+dutils = require ("device-utils")
 log = Log.open_topic ("s-device")
 
 -- finish activation once the state is loaded
@@ -19,6 +20,38 @@ Script.async_activation = true
 
 -- the state meta storage
 state_meta = StateMetadata ("default-profile")
+
+-- get the profile matching the stored profile by the ELD info
+local function movedProfile (device, stored, eld)
+  local indexes = {}
+  for p in device:iterate_params ("EnumRoute") do
+    local route = cutils.parseParam (p, "EnumRoute")
+    if route and dutils.get_route_eld (route) == eld then
+      for _, index in ipairs (route.profiles or {}) do
+        table.insert (indexes, index)
+      end
+    end
+  end
+
+  -- "output:hdmi-stereo-extra1" -> "output:hdmi-stereo",
+  -- "ac3-encoder:hdmi-output-1" -> "ac3-encoder:hdmi-output"
+  local function base (name)
+    return (name:gsub ("%-extra%d+", ""):gsub ("%-%d+$", ""))
+  end
+  -- the stored name wins when identical displays have the same ELD
+  local found = nil
+  for p in device:iterate_params ("EnumProfile") do
+    local profile = cutils.parseParam (p, "EnumProfile")
+    if cutils.arrayContains (indexes, profile.index) and
+        base (profile.name) == base (stored) then
+      if profile.name == stored then
+        return profile.name
+      end
+      found = found or profile.name
+    end
+  end
+  return found
+end
 
 find_stored_profile_hook = SimpleEventHook {
   name = "device/find-stored-profile",
@@ -46,6 +79,15 @@ find_stored_profile_hook = SimpleEventHook {
     end
 
     local profile_name = state_meta:get (dev_name)
+    local eld = state_meta:get (dev_name .. ":eld")
+    if profile_name and eld then
+      local name = movedProfile (device, profile_name, eld)
+      if name and name ~= profile_name then
+        log:info (device, string.format ("stored profile '%s' of '%s' is now '%s'",
+            profile_name, eld, name))
+        profile_name = name
+      end
+    end
 
     if profile_name then
       for p in device:iterate_params ("EnumProfile") do
@@ -124,6 +166,16 @@ function updateStoredProfile (device, profile)
   end
 
   state_meta:set (dev_name, profile.name)
+  local value = nil
+  for p in device:iterate_params ("EnumRoute") do
+    local route = cutils.parseParam (p, "EnumRoute")
+    local eld = route and dutils.get_route_eld (route)
+    if eld and cutils.arrayContains (route.profiles or {}, index) then
+      value = eld
+      break
+    end
+  end
+  state_meta:set (dev_name .. ":eld", value)
 
   log:info (device, string.format (
       "stored profile '%s' (%d) for device '%s'",
