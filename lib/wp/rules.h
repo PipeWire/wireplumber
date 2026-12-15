@@ -17,6 +17,7 @@ G_BEGIN_DECLS
 /*!
  * \brief The WpRules GType
  * \ingroup wprules
+ * \since 0.6.0
  */
 #define WP_TYPE_RULES (wp_rules_get_type ())
 WP_API
