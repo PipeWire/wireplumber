@@ -144,6 +144,24 @@ function lutils.unwrap_select_target_event (self, event)
   return source, om, si, si.properties, self:get_flags (si_id), target
 end
 
+-- Newer adapters only expose the follower formats as the internalFormat
+-- of EnumPortConfig
+local function getFormats (node)
+  local formats = {}
+  for p in node:iterate_params ("EnumFormat") do
+    table.insert (formats, p)
+  end
+  if #formats == 0 then
+    for p in node:iterate_params ("EnumPortConfig") do
+      local f = p:get_property ("internalFormat")
+      if f then
+        table.insert (formats, f)
+      end
+    end
+  end
+  return formats
+end
+
 function lutils.canPassthrough (si, si_target)
   local props = si.properties
   local tprops = si_target.properties
@@ -156,10 +174,11 @@ function lutils.canPassthrough (si, si_target)
   -- make sure that the nodes have at least one common non-raw format
   local n1 = si:get_associated_proxy ("node")
   local n2 = si_target:get_associated_proxy ("node")
-  for p1 in n1:iterate_params ("EnumFormat") do
+  local formats2 = getFormats (n2)
+  for _, p1 in ipairs (getFormats (n1)) do
     local p1p = p1:parse ()
     if p1p.properties.mediaSubtype ~= "raw" then
-      for p2 in n2:iterate_params ("EnumFormat") do
+      for _, p2 in ipairs (formats2) do
         if p1:filter (p2) then
           return true
         end
