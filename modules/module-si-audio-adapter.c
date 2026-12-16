@@ -148,6 +148,30 @@ is_unpositioned (struct spa_audio_info_raw *info)
   return FALSE;
 }
 
+/* Newer adapters only expose the follower formats as the internalFormat
+   of EnumPortConfig */
+static WpIterator *
+enum_port_config_formats (WpNode * node)
+{
+  g_autoptr (WpIterator) configs = NULL;
+  g_auto (GValue) value = G_VALUE_INIT;
+  GPtrArray *formats = g_ptr_array_new_with_free_func (
+      (GDestroyNotify) wp_spa_pod_unref);
+
+  configs = wp_pipewire_object_enum_params_sync (WP_PIPEWIRE_OBJECT (node),
+      "EnumPortConfig", NULL);
+  for (; configs && wp_iterator_next (configs, &value); g_value_unset (&value)) {
+    WpSpaPod *pod = g_value_get_boxed (&value);
+    WpSpaPod *format = NULL;
+
+    if (wp_spa_pod_is_object (pod) && wp_spa_pod_get_object (pod, NULL,
+        "internalFormat", "P", &format, NULL) && format)
+      g_ptr_array_add (formats, format);
+  }
+
+  return wp_iterator_new_ptr_array (formats, WP_TYPE_SPA_POD);
+}
+
 static gboolean
 si_audio_adapter_find_format (WpSiAudioAdapter * self, WpNode * node,
     gboolean mono)
@@ -159,7 +183,7 @@ si_audio_adapter_find_format (WpSiAudioAdapter * self, WpNode * node,
   formats = wp_pipewire_object_enum_params_sync (WP_PIPEWIRE_OBJECT (node),
       "EnumFormat", NULL);
   if (!formats)
-    return FALSE;
+    formats = enum_port_config_formats (node);
 
   for (; wp_iterator_next (formats, &value); g_value_unset (&value)) {
     WpSpaPod *pod = g_value_get_boxed (&value);
