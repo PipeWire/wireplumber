@@ -33,9 +33,18 @@ SimpleEventHook {
   execute = function (event)
     local source = event:get_source ()
     local stream = event:get_subject ()
+    local node = stream:get_node ()
+
+    -- The node of the stream may be gone while this event was queued
+    if node == nil then
+      log:info (stream, "not linking, the node of the stream is gone")
+      event:stop_processing ()
+      return
+    end
+
     local stream_props = stream:get_properties ()
     local stream_id = stream.id
-    local node_id = stream:get_node_bound_id ()
+    local node_id = node ["bound-id"]
     local stream_om = source:call ("get-object-manager", "stream")
 
     -- Bypass the hook if the target is already picked up
@@ -84,11 +93,8 @@ SimpleEventHook {
         if stream_utils.send_client_error (stream, source, -2, message) then
           log:debug (stream, "sent client error with message: " .. message)
         end
-        local node = stream:get_node ()
-        if node then
-          node:request_destroy ()
-          log:info (stream, "destroyed stream node as smart filter defined target was not found")
-        end
+        node:request_destroy ()
+        log:info (stream, "destroyed stream node as smart filter defined target was not found")
       else
         log:info (stream, "waiting for smart filter defined target as dont-fallback is set")
       end

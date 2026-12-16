@@ -25,9 +25,18 @@ SimpleEventHook {
   execute = function (event)
     local source = event:get_source ()
     local stream = event:get_subject ()
+    local node = stream:get_node ()
+
+    -- The node of the stream may be gone while this event was queued
+    if node == nil then
+      log:info (stream, "not linking, the node of the stream is gone")
+      event:stop_processing ()
+      return
+    end
+
     local stream_props = stream:get_properties ()
     local stream_id = stream.id
-    local node_id = stream:get_node_bound_id ()
+    local node_id = node ["bound-id"]
     local must_passthrough = stream:get_supported_enc_format_count() > 0 and
         stream:get_supported_raw_format_count() == 0
     local dont_reconnect =
@@ -59,9 +68,10 @@ SimpleEventHook {
         stream_id, node_id, tostring (stream_props["node.name"])))
 
     -- Don't do anything if already linked to proper target
+    local already_linked = false
     for stream_peer in StreamLinkManager.iterate_peers (stream) do
       if target ~= nil and stream_peer.id == target.id then
-        log:debug (stream, "... already linked to proper target")
+        already_linked = true
 
         -- The default may have changed since the stream was linked
         if stream_utils.may_follow_default (stream_props) and
@@ -151,13 +161,10 @@ SimpleEventHook {
         log:debug (stream, "... sent client error with message: " .. message)
       end
 
-      -- request client to destroy node, unless it is already gone
+      -- request client to destroy node
       if destroy_node then
-        local node = stream:get_node ()
-        if node then
-          node:request_destroy ()
-          log:info (stream, "... requested destroy node")
-        end
+        node:request_destroy ()
+        log:info (stream, "... requested destroy node")
       end
     end
 
@@ -170,6 +177,8 @@ SimpleEventHook {
           "prepared target stream:%d (node:%d exclusive:%s): %s",
           target_id, target_node_id, tostring (target:is_exclusive ()),
           tostring (target_props["node.name"])))
+    elseif already_linked then
+      log:info (stream, "already linked to proper target, not linking again")
     else
       log:info (stream, "not linking")
     end

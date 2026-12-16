@@ -27,9 +27,18 @@ SimpleEventHook {
     local source = event:get_source ()
     local stream_om = source:call ("get-object-manager", "stream")
     local stream = event:get_subject ()
+    local node = stream:get_node ()
+
+    -- The node of the stream may be gone while this event was queued
+    if node == nil then
+      log:info (stream, "not linking, the node of the stream is gone")
+      event:stop_processing ()
+      return
+    end
+
     local stream_props = stream:get_properties ()
     local stream_id = stream.id
-    local node_id = stream:get_node_bound_id ()
+    local node_id = node ["bound-id"]
     local target = event:get_data ("target")
     local is_defined_target = event:get_data ("is-defined-target") == true
 
