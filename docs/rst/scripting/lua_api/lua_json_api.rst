@@ -141,9 +141,9 @@ condition matches. This is the mechanism behind ``monitor.alsa.rules``,
       to match against
    :param function callback: called as ``callback(action, value)`` for each
       matching action
-   :returns: true if the rules were processed successfully, plus an error
-      message string if not
-   :rtype: boolean, string
+   :returns: true if the rules were processed successfully, plus a GError
+      (see :func:`Object.activate`) if not
+   :rtype: boolean, GError
 
 .. _lua_json_api_rules_object:
 
@@ -238,9 +238,9 @@ interests, so that they are not parsed as JSON every time they are matched.
       to match against
    :param function callback: called as ``callback(action, value)`` for each
       matching action
-   :returns: true if the rules were processed successfully, plus an error
-      message string if not
-   :rtype: boolean, string
+   :returns: true if the rules were processed successfully, plus a GError
+      (see :func:`Object.activate`) if not
+   :rtype: boolean, GError
 
 .. function:: Rules.match_object(self, object, [extra_properties], callback)
 
@@ -255,6 +255,6 @@ interests, so that they are not parsed as JSON every time they are matched.
       the ones of *object*
    :param function callback: called as ``callback(action, value)`` for each
       matching action
-   :returns: true if the rules were processed successfully, plus an error
-      message string if not
-   :rtype: boolean, string
+   :returns: true if the rules were processed successfully, plus a GError
+      (see :func:`Object.activate`) if not
+   :rtype: boolean, GError

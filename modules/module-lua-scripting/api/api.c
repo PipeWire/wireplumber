@@ -231,12 +231,11 @@ on_core_done (WpConnection * connection, GAsyncResult * res, GClosure * closure)
   int n_vals = 1;
   gint seq = wp_connection_sync_finish (connection, res, &error);
 
-  g_value_init (&vals[0], G_TYPE_STRING);
+  g_value_init (&vals[0], G_TYPE_INT);
+  g_value_set_int (&vals[0], seq);
   if (seq < 0) {
-    g_value_set_string (&vals[0], error->message);
-  } else {
-    g_value_init (&vals[1], G_TYPE_INT);
-    g_value_set_int (&vals[1], seq);
+    g_value_init (&vals[1], G_TYPE_ERROR);
+    g_value_set_boxed (&vals[1], error);
     n_vals = 2;
   }
   g_closure_invoke (closure, NULL, n_vals, vals, NULL);
@@ -734,8 +733,8 @@ object_activate_done (WpObject *o, GAsyncResult * res, GClosure * closure)
   if (!wp_object_activate_finish (o, res, &error)) {
     wp_debug_object (o, "%s", error->message);
     if (closure) {
-      g_value_init (&val[1], G_TYPE_STRING);
-      g_value_set_string (&val[1], error->message);
+      g_value_init (&val[1], G_TYPE_ERROR);
+      g_value_set_boxed (&val[1], error);
       n_vals = 2;
     }
   }
@@ -2344,8 +2343,8 @@ on_enum_params_done (WpPipewireObject * pwobj, GAsyncResult * res,
   g_value_init (&vals[0], WP_TYPE_ITERATOR);
   g_value_set_boxed (&vals[0], it);
   if (!it) {
-    g_value_init (&vals[1], G_TYPE_STRING);
-    g_value_set_string (&vals[1], error->message);
+    g_value_init (&vals[1], G_TYPE_ERROR);
+    g_value_set_boxed (&vals[1], error);
     n_vals = 2;
   }
 
@@ -2444,7 +2443,10 @@ state_save (lua_State *L)
 
   gboolean saved = wp_state_save (state, props, &error);
   lua_pushboolean (L, saved);
-  lua_pushstring (L, error ? error->message : "");
+  if (error)
+    wplua_pushboxed (L, G_TYPE_ERROR, g_steal_pointer (&error));
+  else
+    lua_pushnil (L);
   return 2;
 }
 
@@ -2585,7 +2587,7 @@ conf_open (lua_State *L)
   if (wp_conf_open (conf, &err)) {
     lua_pushnil (L);
   } else
-    lua_pushstring (L, err->message);
+    wplua_pushboxed (L, G_TYPE_ERROR, g_steal_pointer (&err));
   return 1;
 }
 
@@ -2802,7 +2804,7 @@ json_utils_match_rules (lua_State *L)
 
   lua_pushboolean (L, res);
   if (error)
-    lua_pushstring (L, error->message);
+    wplua_pushboxed (L, G_TYPE_ERROR, g_error_copy (error));
   else
     lua_pushnil (L);
   return 2;
@@ -2889,7 +2891,7 @@ rules_push_match_result (lua_State *L, gboolean res, GError * error)
 {
   lua_pushboolean (L, res);
   if (error)
-    lua_pushstring (L, error->message);
+    wplua_pushboxed (L, G_TYPE_ERROR, g_error_copy (error));
   else
     lua_pushnil (L);
   return 2;

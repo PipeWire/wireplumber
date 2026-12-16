@@ -42,8 +42,9 @@ State
    Writes *properties* to the state file, replacing its previous contents.
 
    :param properties: a table or :ref:`Properties <lua_properties_api>` object
-   :returns: true on success, plus an error message string if it failed
-   :rtype: boolean, string
+   :returns: true on success, plus nil on success or a GError if it failed
+      (see :func:`Object.activate`)
+   :rtype: boolean, GError
 
 .. function:: State.save_after_timeout(self, properties)
 

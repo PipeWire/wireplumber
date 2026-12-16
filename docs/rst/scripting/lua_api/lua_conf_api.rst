@@ -87,8 +87,8 @@ than the core's own configuration.
 
    Opens the configuration file and its fragments.
 
-   :returns: nil on success, or an error message string on failure
-   :rtype: string
+   :returns: nil on success, or a GError on failure (see :func:`Object.activate`)
+   :rtype: GError
 
 .. function:: Conf.close(self)
 

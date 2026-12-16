@@ -63,6 +63,20 @@ _wplua_gboxed___index (lua_State *L)
     return 1;
   }
 
+  if (boxed_type == G_TYPE_ERROR) {
+    GError *error = g_value_get_boxed (obj_v);
+    if (g_str_equal (key, "code")) {
+      lua_pushinteger (L, error->code);
+      return 1;
+    } else if (g_str_equal (key, "domain")) {
+      lua_pushstring (L, g_quark_to_string (error->domain));
+      return 1;
+    } else if (g_str_equal (key, "msg")) {
+      lua_pushstring (L, error->message);
+      return 1;
+    }
+  }
+
   return 0;
 }
 
@@ -161,6 +175,32 @@ _wplua_gboxed___eq (lua_State *L)
   return _wplua_gvalue_userdata___eq_impl (L, "GBoxed");
 }
 
+static int
+_wplua_gboxed___tostring (lua_State *L)
+{
+  GValue *obj_v = _wplua_togvalue_userdata_named (L, 1, G_TYPE_BOXED, "GBoxed");
+  luaL_argcheck (L, obj_v != NULL, 1,
+      "expected userdata storing GValue<GBoxed>");
+
+  if (G_VALUE_TYPE (obj_v) == G_TYPE_ERROR) {
+    GError *error = g_value_get_boxed (obj_v);
+    lua_pushstring (L, error->message);
+  } else {
+    lua_pushfstring (L, "GBoxed: %p", lua_touserdata (L, 1));
+  }
+  return 1;
+}
+
+/* allows "string" .. error, as errors used to be passed as plain strings */
+static int
+_wplua_gboxed___concat (lua_State *L)
+{
+  luaL_tolstring (L, 1, NULL);
+  luaL_tolstring (L, 2, NULL);
+  lua_concat (L, 2);
+  return 1;
+}
+
 void
 _wplua_init_gboxed (lua_State *L)
 {
@@ -170,6 +210,8 @@ _wplua_init_gboxed (lua_State *L)
     { "__index", _wplua_gboxed___index },
     { "__newindex", _wplua_gboxed___newindex },
     { "__pairs", _wplua_gboxed___pairs },
+    { "__tostring", _wplua_gboxed___tostring },
+    { "__concat", _wplua_gboxed___concat },
     { NULL, NULL }
   };
 

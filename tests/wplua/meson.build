@@ -59,6 +59,12 @@ test(
   env: common_env,
 )
 test(
+  'wplua/lua-gerror',
+  script_tester,
+  args: ['lua-api-tests', 'gerror.lua'],
+  env: common_env,
+)
+test(
   'wplua/lua-context',
   script_tester,
   args: ['lua-api-tests', 'context.lua'],

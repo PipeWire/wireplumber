@@ -148,7 +148,7 @@ match_props = {
 }
 ret, err = rules:match_properties (match_props, match_rules_callback)
 assert (ret == false)
-assert (err == "test.error is true")
+assert (err.msg == "test.error is true")
 assert (match_props["device.name"] == "alsa_card.1")
 assert (match_props["api.acp.auto-port"] == "false")
 assert (match_props["answer.universe"] == "42")

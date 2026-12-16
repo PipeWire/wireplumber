@@ -39,7 +39,7 @@ idle_source:destroy ()
 main_context:idle_add (function ()
   main_context:timeout_add (1, function ()
     local expected_seq
-    expected_seq = connection:sync (function (err, seq)
+    expected_seq = connection:sync (function (seq, err)
       assert (err == nil)
       assert (seq == expected_seq)
       Script:finish_activation ()

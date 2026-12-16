@@ -42,8 +42,9 @@ Activation
    :param integer features: a bitmask of the features to activate; see
       :ref:`the constants below <lua_object_api_features>`
    :param function callback: *(optional)* called when activation completes,
-      as ``callback(object, error)``; *error* is nil on success and an error
-      message string on failure
+      as ``callback(object, error)``; *error* is nil on success and a GError
+      on failure, with ``error.domain`` (the domain quark string), ``error.code``
+      and ``error.msg`` fields; it converts to its message string with ``tostring()`` and ``..``
 
 .. function:: Object.deactivate(self, features)
 
