@@ -50,7 +50,8 @@ SimpleEventHook {
     local node = stream:get_node ()
 
     -- The node of the stream may be gone while this event was queued
-    if node == nil then
+    if node == nil or
+        (node:get_active_features () & Feature.Proxy.BOUND) == 0 then
       log:info (stream, "not linking, the node of the stream is gone")
       event:stop_processing ()
       return
