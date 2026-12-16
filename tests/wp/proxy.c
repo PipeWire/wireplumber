@@ -278,6 +278,40 @@ test_link_error_unref (TestFixture *f, gconstpointer data)
 }
 
 static void
+on_activate_aborted (WpObject * object, GAsyncResult * res, gboolean * done)
+{
+  g_autoptr (GError) error = NULL;
+
+  g_assert_false (wp_object_activate_finish (object, res, &error));
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED);
+  *done = TRUE;
+}
+
+/* finalizing the core while a link is created fails its activation */
+static void
+test_link_core_finalized (TestFixture *f, gconstpointer data)
+{
+  WpLink *link = new_invalid_link (f);
+  gboolean done = FALSE;
+
+  g_object_add_weak_pointer (G_OBJECT (link), (gpointer *) &link);
+  wp_object_activate (WP_OBJECT (link), WP_OBJECT_FEATURES_ALL, NULL,
+      (GAsyncReadyCallback) on_activate_aborted, &done);
+  while (!wp_proxy_get_pw_proxy (WP_PROXY (link)))
+    g_main_context_iteration (f->base.context, TRUE);
+
+  g_signal_handlers_disconnect_by_data (
+      wp_core_get_connection (f->base.core), &f->base);
+  g_clear_object (&f->om);
+  g_clear_object (&f->base.core);
+
+  g_assert_true (done);
+  g_assert_null (wp_proxy_get_pw_proxy (WP_PROXY (link)));
+  g_object_unref (link);
+  g_assert_null (link);
+}
+
+static void
 enum_params_error_cb (WpPipewireObject * object, GAsyncResult * res,
     WpBaseTestFixture * f)
 {
@@ -688,6 +722,8 @@ main (gint argc, gchar *argv[])
       test_proxy_setup, test_link_error, test_proxy_teardown);
   g_test_add ("/wp/proxy/link_error_unref", TestFixture, NULL,
       test_proxy_setup, test_link_error_unref, test_proxy_teardown);
+  g_test_add ("/wp/proxy/link_core_finalized", TestFixture, NULL,
+      test_proxy_setup, test_link_core_finalized, test_proxy_teardown);
   g_test_add ("/wp/proxy/enum_params_error", TestFixture, NULL,
       test_proxy_setup, test_enum_params_error, test_proxy_teardown);
   g_test_add ("/wp/proxy/set_param_error", TestFixture, NULL,

@@ -689,6 +689,10 @@ wp_object_update_features (WpObject * self, WpObjectFeatures activated,
     g_object_notify (G_OBJECT (self), "active-features");
   }
 
+  /* only activated features can let a transition progress */
+  if (!activated)
+    return;
+
   t = g_weak_ref_get (&priv->ongoing_transition);
   if ((t || !g_queue_is_empty (priv->transitions)) && !priv->idle_advnc_source) {
     g_autoptr (WpCore) core = wp_object_get_core (self);

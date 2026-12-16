@@ -307,7 +307,16 @@ proxy_event_bound (void *data, uint32_t global_id)
 static void
 proxy_event_removed (void *data)
 {
-  wp_trace_object (data, "removed");
+  WpProxy *self = WP_PROXY (data);
+  WpProxyPrivate *priv = wp_proxy_get_instance_private (self);
+
+  wp_trace_object (self, "removed");
+
+  /* a pw_proxy removed before it was bound will never be usable; bound ones
+     are left to the registry, which notifies their removal first */
+  g_return_if_fail (priv->pw_proxy);
+  if (pw_proxy_get_bound_id (priv->pw_proxy) == SPA_ID_INVALID)
+    pw_proxy_destroy (priv->pw_proxy);
 }
 
 static void
