@@ -281,3 +281,19 @@ assert (val.properties["id-02000000"].properties.device == "my-sub-device")
 assert (val.properties["id-02000000"].properties["id-03000000"] == true)
 assert (val.properties["id-02000000"].properties["id-04000000"] == "string")
 assert (pod:get_type_name() == "Spa:Pod:Object:Param:Props")
+
+-- get_property
+pod = Pod.Object {
+  "Spa:Pod:Object:Param:Props", "Props",
+  device = "my-device",
+  channelVolumes = Pod.Array { "Spa:Float", 0.5, 1.0 },
+}
+val = pod:get_property ("channelVolumes")
+assert (val:get_type_name() == "Spa:Array")
+assert (val:parse()[1] == 0.5)
+assert (val:parse()[2] == 1.0)
+assert (pod:get_property ("device"):parse() == "my-device")
+assert (pod:get_property ("mute") == nil)
+assert (pod:get_property ("nonexistent") == nil)
+assert (Pod.Int (4):get_property ("device") == nil)
+assert (select ("#", pod:get_property ("mute")) == 1)

@@ -1305,11 +1305,31 @@ spa_pod_filter (lua_State *L)
   return 0;
 }
 
+static int
+spa_pod_get_property (lua_State *L)
+{
+  WpSpaPod *pod = wplua_checkboxed (L, 1, WP_TYPE_SPA_POD);
+  const gchar *key = luaL_checkstring (L, 2);
+  WpSpaPod *value = NULL;
+
+  if (!wp_spa_pod_is_object (pod) ||
+      !wp_spa_id_table_find_value_from_short_name (
+          wp_spa_type_get_values_table (wp_spa_pod_get_spa_type (pod)), key) ||
+      !wp_spa_pod_get_object (pod, NULL, key, "P", &value, NULL)) {
+    lua_pushnil (L);
+    return 1;
+  }
+
+  wplua_pushboxed (L, WP_TYPE_SPA_POD, value);
+  return 1;
+}
+
 static const luaL_Reg spa_pod_methods[] = {
   { "get_type_name", spa_pod_get_type_name },
   { "parse", spa_pod_parse },
   { "fixate", spa_pod_fixate },
   { "filter", spa_pod_filter },
+  { "get_property", spa_pod_get_property },
   { NULL, NULL }
 };
 
