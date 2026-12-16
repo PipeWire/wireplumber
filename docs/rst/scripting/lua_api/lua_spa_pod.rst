@@ -82,6 +82,17 @@ Methods
    :returns: the intersection, or nil if it could not be made
    :rtype: Pod
 
+.. function:: Pod.get_property(self, key)
+
+   Gets the value of a property of an object pod as a pod, without
+   converting it to a Lua value. Useful to pass a nested pod to
+   :func:`Pod.filter`.
+
+   :param string key: the short name of the property, e.g. ``"internalFormat"``
+   :returns: the value of the property, or nil if this is not an object pod
+      or it has no such property
+   :rtype: Pod
+
 Primitive constructors
 ----------------------
 
