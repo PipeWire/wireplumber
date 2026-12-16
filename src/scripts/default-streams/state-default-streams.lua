@@ -12,6 +12,8 @@
 
 log = Log.open_topic ("s-default-streams")
 
+stream_utils = require ("stream-utils")
+
 -- the state storage
 state = State ("default-streams")
 state_table = state:load ()
@@ -41,32 +43,19 @@ find_stored_default_stream_hook = SimpleEventHook {
     -- which matches any stream of the node if it has no stream
     local source = event:get_source ()
     local streams_om = source:call ("get-object-manager", "stream")
-    for _, id in ipairs (available_stream_ids) do
-      local stream = streams_om:lookup {
-        type = "Stream",
-        Constraint { "id", "=", id, type = "gobject" },
-      }
-      if stream == nil then
-        goto next_stream
-      end
-
-      for i, v in ipairs (stored) do
-        if stream:get_property ("node.name") == v.name and
-            (v.stream == nil or stream:get_port_group () == v.stream) then
-          -- the position in the stack alone decides; priority.session is
-          -- deliberately left out so that it cannot override the user's history
-          local priority = 20001 - i
-
-          if priority > selected_prio then
-            selected_prio = priority
-            selected_stream = stream
-          end
-
-          break
+    for i, v in ipairs (stored) do
+      local stream = stream_utils.find_stored (streams_om, available_stream_ids,
+          v.name, v.stream)
+      if stream then
+        -- the position in the stack alone decides; priority.session is
+        -- deliberately left out so that it cannot override the user's history
+        local priority = 20001 - i
+        if priority > selected_prio then
+          selected_prio = priority
+          selected_stream = stream
         end
+        break
       end
-
-      ::next_stream::
     end
 
     if selected_stream then

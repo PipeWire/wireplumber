@@ -13,6 +13,7 @@
 -- without a port group use the "target.object" key of their node instead.
 
 cutils = require ("common-utils")
+stream_utils = require ("stream-utils")
 
 log = Log.open_topic ("s-stream")
 
@@ -98,15 +99,9 @@ restore_stream_target_hook = SimpleEventHook {
     local streams_om = source:call ("get-object-manager", "stream")
     local metadata_om = source:call ("get-object-manager", "metadata")
 
-    local target_serial = nil
-    for candidate in streams_om:iterate { type = "Stream" } do
-      if candidate:get_property ("node.name") == stored_values.target and
-          (stored_values.stream == nil or
-              candidate:get_port_group () == stored_values.stream) then
-        target_serial = candidate:get_property ("object.serial")
-        break
-      end
-    end
+    local target = stream_utils.find_stored (streams_om, nil,
+        stored_values.target, stored_values.stream)
+    local target_serial = target and target:get_property ("object.serial")
     local metadata = metadata_om:lookup {
       Constraint { "metadata.name", "=", "default" }
     }

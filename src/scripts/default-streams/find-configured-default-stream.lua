@@ -52,30 +52,15 @@ SimpleEventHook {
     end
 
     local streams_om = source:call ("get-object-manager", "stream")
-    for _, id in ipairs (available_stream_ids) do
-      local stream = streams_om:lookup {
-        type = "Stream",
-        Constraint { "id", "=", id, type = "gobject" },
-      }
-      if stream == nil then
-        goto skip_stream
+    local found = stream_utils.find_stored (streams_om, available_stream_ids,
+        configured_val.name, configured_val.stream)
+
+    if found then
+      local priority = 30000 + stream_utils.get_session_priority (found)
+      if priority > selected_prio then
+        event:set_data ("selected-stream-priority", priority)
+        event:set_data ("selected-stream", found)
       end
-
-      -- If stream value is not defined, we consider the stream as matched
-      if stream:get_property ("node.name") == configured_val.name and
-          (configured_val.stream == nil or
-              stream:get_port_group () == configured_val.stream) then
-        local priority = 30000 + stream_utils.get_session_priority (stream)
-
-        if priority > selected_prio then
-          event:set_data ("selected-stream-priority", priority)
-          event:set_data ("selected-stream", stream)
-        end
-
-        break
-      end
-
-      ::skip_stream::
     end
   end
 }:register ()

@@ -13,6 +13,16 @@ local module = {}
 local audio_interest = Interest { type = "AudioStream" }
 local video_interest = Interest { type = "VideoStream" }
 
+function module.find_stored (streams_om, ids, name, group)
+  for stream in streams_om:iterate { type = "Stream" } do
+    if (ids == nil or cutils.arrayContains (ids, stream.id)) and
+        stream:get_property ("node.name") == name and
+        (group == nil or stream:get_port_group () == group) then
+      return stream
+    end
+  end
+end
+
 function module.get_media_type (stream)
   if audio_interest:matches (stream) then
     return "Audio"
