@@ -43,15 +43,15 @@ function u.createDeviceNode (name, media_class, props)
     end
   end
 
+  -- wait for the corresponding stream to be created
+  u.streams [name] = nil
+  u.stream_count = u.stream_count + 1
+
   node = Node ("adapter", properties)
   node:activate (Features.ALL, function (n)
     local name = n.properties ["node.name"]
     Log.info (n, "created and activated device node: " .. name)
     u.nodes [name] = n
-
-    -- wait for the corresponding stream to be created
-    u.streams [name] = nil
-    u.stream_count = u.stream_count + 1
   end)
   return node
 end
