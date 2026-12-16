@@ -312,6 +312,56 @@ test_link_core_finalized (TestFixture *f, gconstpointer data)
 }
 
 static void
+unref_on_activate_aborted (WpObject * object, GAsyncResult * res,
+    gboolean * done)
+{
+  g_assert_false (wp_object_activate_finish (object, res, NULL));
+  g_object_unref (object);
+  *done = TRUE;
+}
+
+/* same, when the activation callback drops the last reference */
+static void
+test_link_core_finalized_unref (TestFixture *f, gconstpointer data)
+{
+  WpLink *link = new_invalid_link (f);
+  gboolean done = FALSE;
+
+  g_object_add_weak_pointer (G_OBJECT (link), (gpointer *) &link);
+  wp_object_activate (WP_OBJECT (link), WP_OBJECT_FEATURES_ALL, NULL,
+      (GAsyncReadyCallback) unref_on_activate_aborted, &done);
+  while (!wp_proxy_get_pw_proxy (WP_PROXY (link)))
+    g_main_context_iteration (f->base.context, TRUE);
+
+  g_signal_handlers_disconnect_by_data (
+      wp_core_get_connection (f->base.core), &f->base);
+  g_clear_object (&f->om);
+  g_clear_object (&f->base.core);
+
+  g_assert_true (done);
+  g_assert_null (link);
+}
+
+/* same, when the pw_proxy is destroyed before it is bound */
+static void
+test_link_destroyed_unref (TestFixture *f, gconstpointer data)
+{
+  WpLink *link = new_invalid_link (f);
+  gboolean done = FALSE;
+
+  g_object_add_weak_pointer (G_OBJECT (link), (gpointer *) &link);
+  wp_object_activate (WP_OBJECT (link), WP_OBJECT_FEATURES_ALL, NULL,
+      (GAsyncReadyCallback) unref_on_activate_aborted, &done);
+  while (!wp_proxy_get_pw_proxy (WP_PROXY (link)))
+    g_main_context_iteration (f->base.context, TRUE);
+
+  pw_proxy_destroy (wp_proxy_get_pw_proxy (WP_PROXY (link)));
+
+  g_assert_true (done);
+  g_assert_null (link);
+}
+
+static void
 enum_params_error_cb (WpPipewireObject * object, GAsyncResult * res,
     WpBaseTestFixture * f)
 {
@@ -724,6 +774,10 @@ main (gint argc, gchar *argv[])
       test_proxy_setup, test_link_error_unref, test_proxy_teardown);
   g_test_add ("/wp/proxy/link_core_finalized", TestFixture, NULL,
       test_proxy_setup, test_link_core_finalized, test_proxy_teardown);
+  g_test_add ("/wp/proxy/link_core_finalized_unref", TestFixture, NULL,
+      test_proxy_setup, test_link_core_finalized_unref, test_proxy_teardown);
+  g_test_add ("/wp/proxy/link_destroyed_unref", TestFixture, NULL,
+      test_proxy_setup, test_link_destroyed_unref, test_proxy_teardown);
   g_test_add ("/wp/proxy/enum_params_error", TestFixture, NULL,
       test_proxy_setup, test_enum_params_error, test_proxy_teardown);
   g_test_add ("/wp/proxy/set_param_error", TestFixture, NULL,

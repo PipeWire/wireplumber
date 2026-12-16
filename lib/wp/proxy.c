@@ -160,6 +160,10 @@ wp_proxy_unlock (WpProxy * self)
 static void
 on_proxy_destroyed (WpProxy * self)
 {
+  /* the activation callback, run by the abort below, can drop the last
+     reference to the proxy */
+  g_autoptr (WpProxy) ref = g_object_ref (self);
+
   wp_object_update_features (WP_OBJECT (self), 0, WP_PROXY_FEATURE_BOUND);
 
   wp_object_abort_activation_new_error (WP_OBJECT (self), WP_DOMAIN_LIBRARY,
