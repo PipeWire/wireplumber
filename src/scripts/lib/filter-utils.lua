@@ -469,7 +469,7 @@ function module.get_filter_target (direction, stream)
         not stream_utils.is_same_filter (v.main_stream, stream) and
         not v.disabled and
         v.smart and
-        ((v.target == nil and filter.target == nil) or
+        ((v.targetless and filter.targetless) or
             (v.target ~= nil and filter.target ~= nil and v.target.id == filter.target.id)) and
         i > index then
       return v.main_stream
