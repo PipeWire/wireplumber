@@ -13,25 +13,22 @@ local module = {}
 local audio_interest = Interest { type = "AudioStream" }
 local video_interest = Interest { type = "VideoStream" }
 
+-- the node name still counts when the display was replaced or is off
 local function storedScore (stream, name, group, product, port)
-  local same_name = stream:get_property ("node.name") == name
-  if product then
-    if stream:get_property ("hdmi.product.name") ~= product then
-      return 0
-    end
-    local score = 4
-    if port and stream:get_property ("hdmi.port-id") == port then
-      score = score + 2
-    end
-    if same_name then
-      score = score + 1
-    end
-    return score
+  if group ~= nil and stream:get_port_group () ~= group then
+    return 0
   end
-  if same_name and (group == nil or stream:get_port_group () == group) then
-    return 1
+  local score = 0
+  if product and stream:get_property ("hdmi.product.name") == product then
+    score = score + 4
   end
-  return 0
+  if port and stream:get_property ("hdmi.port-id") == port then
+    score = score + 2
+  end
+  if stream:get_property ("node.name") == name then
+    score = score + 1
+  end
+  return score
 end
 
 -- Returns the stream that best matches a stored one

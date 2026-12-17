@@ -101,10 +101,6 @@ store_configured_default_streams_hook = SimpleEventHook {
                     ["port"] = parsed ["port"] }
       if not new_value.product then
         new_value.product, new_value.port = findEld (event:get_source (), new_value.name, new_value.stream)
-        if new_value.product then
-          event:get_subject ():set (0, props ["event.subject.key"],
-              "Spa:String:JSON", Json.Object (new_value):to_string ())
-        end
       end
     end
 
@@ -114,13 +110,7 @@ store_configured_default_streams_hook = SimpleEventHook {
 
       -- find if the current configured value is already in the stack
       for i, v in ipairs (stored) do
-        local same
-        if new_value.product and v.product then
-          same = v.product == new_value.product and v.port == new_value.port
-        else
-          same = v.name == new_value.name and v.stream == new_value.stream
-        end
-        if same then
+        if v.name == new_value.name and v.stream == new_value.stream then
           pos = i
           break
         end
