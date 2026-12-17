@@ -50,6 +50,11 @@ find_stored_routes_hook = SimpleEventHook {
       return
     end
 
+    local spr_products = {}
+    for _, name in ipairs (spr) do
+      table.insert (spr_products, dutils.eld_product (name))
+    end
+
     -- active IDs are exchanged in JSON format
     active_ids = Json.Raw (active_ids):parse ()
 
@@ -68,7 +73,8 @@ find_stored_routes_hook = SimpleEventHook {
       for _, ri in pairs (dev_info.route_infos) do
         if cutils.arrayContains (ri.devices, tonumber (device_id)) and
             (ri.profiles == nil or cutils.arrayContains (ri.profiles, dev_info.active_profile)) then
-          local score = (cutils.arrayContains (spr, ri.eld) and 2 or 0) +
+          local score = (cutils.arrayContains (spr, ri.eld) and 4 or 0) +
+              (cutils.arrayContains (spr_products, dutils.eld_product (ri.eld)) and 2 or 0) +
               (cutils.arrayContains (spr, ri.name) and 1 or 0)
           if score > best then
             route_info = ri
@@ -313,6 +319,7 @@ function saveRouteProps (dev_info, route, eld)
   state_meta:set (key, value)
   if eld then
     state_meta:set (routePropsKey (dev_info, route, eld), value)
+    state_meta:set (routePropsKey (dev_info, route, dutils.eld_product (eld)), value)
   end
 end
 
@@ -341,7 +348,7 @@ function getStoredRouteProps (dev_info, route)
     end
   end
 
-  local props = route.eld and get (route.eld)
+  local props = route.eld and (get (route.eld) or get (dutils.eld_product (route.eld)))
   return props or get (route.name) or {}
 end
 

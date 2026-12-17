@@ -26,7 +26,7 @@ local function movedProfile (device, stored, eld)
   local indexes = {}
   for p in device:iterate_params ("EnumRoute") do
     local route = cutils.parseParam (p, "EnumRoute")
-    if route and dutils.get_route_eld (route) == eld then
+    if route and dutils.eld_product (dutils.get_route_eld (route)) == dutils.eld_product (eld) then
       for _, index in ipairs (route.profiles or {}) do
         table.insert (indexes, index)
       end
@@ -38,6 +38,7 @@ local function movedProfile (device, stored, eld)
   local function base (name)
     return (name:gsub ("%-extra%d+", ""):gsub ("%-%d+$", ""))
   end
+
   -- the stored name wins when identical displays have the same ELD
   local found = nil
   for p in device:iterate_params ("EnumProfile") do

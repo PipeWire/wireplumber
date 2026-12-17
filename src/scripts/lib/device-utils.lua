@@ -136,4 +136,9 @@ function module.get_route_eld (route)
   return "eld:" .. product .. port .. variant
 end
 
+-- strips port info from ELD info like this: "eld:MONITOR|0x100" -> "eld:MONITOR"
+function module.eld_product (eld)
+  return eld and (eld:gsub ("|[^:]*", "", 1))
+end
+
 return module
