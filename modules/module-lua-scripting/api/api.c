@@ -287,21 +287,64 @@ core_quit (lua_State *L)
   return 0;
 }
 
-#include "require.c"
+static void
+load_component_done (GClosure * closure, GError * error)
+{
+  GValue val = G_VALUE_INIT;
+
+  if (error) {
+    g_value_init (&val, G_TYPE_ERROR);
+    g_value_take_boxed (&val, error);
+    g_closure_invoke (closure, NULL, 1, &val, NULL);
+    g_value_unset (&val);
+  } else {
+    g_closure_invoke (closure, NULL, 0, NULL, NULL);
+  }
+  g_closure_invalidate (closure);
+  g_closure_unref (closure);
+}
+
+static void
+on_component_loaded (WpCore * core, GAsyncResult * res, GClosure * closure)
+{
+  GError *error = NULL;
+
+  wp_core_load_component_finish (core, res, &error);
+  load_component_done (closure, error);
+}
 
 static int
-core_require_api (lua_State *L)
+core_load_component (lua_State *L)
 {
-  WpCore * core = get_wp_core (L);
+  WpCore *core = get_wp_core (L);
+  const gchar *name = luaL_checkstring (L, 1);
+  const gchar *type = luaL_checkstring (L, 2);
+  WpSpaJson *args = NULL;
+  int cb_idx = 3;
+
+  if (lua_gettop (L) > 3) {
+    if (!lua_isnil (L, 3))
+      args = wplua_checkboxed (L, 3, WP_TYPE_SPA_JSON);
+    cb_idx = 4;
+  }
+  luaL_checktype (L, cb_idx, LUA_TFUNCTION);
+
   g_autoptr (WpProperties) p =
       wp_connection_get_properties (wp_core_get_connection (core));
-  const gchar *daemon = wp_properties_get (p, "wireplumber.daemon");
-  if (!g_strcmp0 (daemon, "true")) {
-    wp_warning ("script attempted to load an API module, but the engine is "
-        "running in the wireplumber daemon; ignoring");
+  GClosure *closure = wplua_function_to_closure (L, cb_idx);
+  g_closure_ref (closure);
+  g_closure_sink (closure);
+
+  if (!g_strcmp0 (wp_properties_get (p, "wireplumber.daemon"), "true")) {
+    load_component_done (closure, g_error_new (WP_DOMAIN_LIBRARY,
+        WP_LIBRARY_ERROR_OPERATION_FAILED,
+        "components cannot be loaded from scripts in the wireplumber daemon"));
     return 0;
   }
-  return wp_require_api_transition_new_from_lua (L, core);
+
+  wp_core_load_component (core, name, type, args, NULL, NULL,
+      (GAsyncReadyCallback) on_component_loaded, closure);
+  return 0;
 }
 
 static int
@@ -357,7 +400,7 @@ static const luaL_Reg core_funcs[] = {
   { "timeout_add", core_timeout_add },
   { "sync", core_sync },
   { "quit", core_quit },
-  { "require_api", core_require_api },
+  { "load_component", core_load_component },
   { "test_feature", core_test_feature },
   { "update_properties", core_update_properties },
   { "get_main_context", core_get_main_context },

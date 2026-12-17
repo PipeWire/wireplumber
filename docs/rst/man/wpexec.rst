@@ -18,8 +18,8 @@ This makes it the tool of choice for developing and testing scripts, for
 one-off queries and for small standalone policy scripts that run alongside the
 main WirePlumber instance.
 
-When invoked, **wpexec** connects to PipeWire, activates the plugins that the
-script requires through :func:`Core.require_api`, and then runs the script. It
+When invoked, **wpexec** connects to PipeWire, runs the script and loads the
+components that the script requires through :func:`Core.load_component`. It
 keeps running until the script calls :func:`Core.quit`, the connection to
 PipeWire is lost, or it is interrupted with SIGINT, SIGTERM or SIGHUP.
 

@@ -128,21 +128,27 @@ For some functionality, though, the following static functions are exposed.
       if it is running in the main WirePlumber daemon, it will print
       a warning and do nothing
 
-.. function:: Core.require_api(..., callback)
+.. function:: Core.load_component(name, type, [args], callback)
 
-   Ensures that the specified API plugins are loaded.
+   Binds :c:func:`wp_core_load_component`
 
-   API plugins are plugins that provide some API extensions for use in scripts.
-   These plugins must always have their name end in "-api" and the names
-   specified here must not have the "-api" extension.
+   Loads a component, such as a WirePlumber module, and calls the callback once
+   it has been loaded. The plugin that a module provides can then be looked up
+   with :func:`Plugin.find`.
 
-   For instance, the "file-monitor-api" module provides an API to watch for
-   changes on files from scripts, via action signals. It can be used like
-   this:
+   For instance, the "libwireplumber-module-file-monitor-api" module provides the
+   "file-monitor-api" plugin, which can watch for changes on files from scripts,
+   via action signals. It can be used like this:
 
    .. code-block:: lua
 
-      Core.require_api("file-monitor", function(file_monitor)
+      Core.load_component("libwireplumber-module-file-monitor-api", "module",
+          function(err)
+        if err then
+          print("failed to load the module: " .. tostring(err))
+          return
+        end
+        local file_monitor = Plugin.find("file-monitor-api")
         -- watch for changes on the files of /dev/snd
         file_monitor:call("add-watch", "/dev/snd", "m")
         file_monitor:connect("changed", function(fm, file, old, event)
@@ -155,13 +161,18 @@ For some functionality, though, the following static functions are exposed.
    .. note::
 
       This can only be called when the script is running in *wpexec*;
-      if it is running in the main WirePlumber daemon, it will print
-      a warning and do nothing
+      if it is running in the main WirePlumber daemon, the callback is
+      called right away with an error and no component is loaded
 
-   :param strings ...: a list of string arguments, which specify the names of
-      the api plugins to load, if they are not already loaded
-   :param callback: the function to call after the plugins have been loaded;
-      this function takes references to the plugins as parameters
+   :param string name: the name of the component, as in the ``name`` of a
+      component in ``wireplumber.components``
+   :param string type: the type of the component, such as ``module``,
+      ``built-in`` or ``script/lua``
+   :param args: optional arguments for the component, as a JSON object
+      (see :ref:`lua_json_api`)
+   :param callback: the function to call after the component has been loaded;
+      it takes a GError (see :func:`Object.activate`) if the component failed
+      to load, or nil otherwise
 
 .. function:: Core.test_feature()
 

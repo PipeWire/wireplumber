@@ -82,7 +82,9 @@ You may call an action signal using the *call* method:
 
    .. code-block:: lua
 
-      Core.require_api("file-monitor", function(file_monitor)
+      Core.load_component("libwireplumber-module-file-monitor-api", "module",
+          function(err)
+        local file_monitor = Plugin.find("file-monitor-api")
         -- "add-watch" is an action signal of the "file-monitor-api" plugin
         local res = file_monitor:call("add-watch", "/dev/snd", "m")
         print("watching /dev/snd: " .. tostring(res))

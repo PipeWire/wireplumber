@@ -106,8 +106,8 @@ Most of the examples are standalone Lua scripts that are executed with
 The following examples are available:
 
   - **get-default-sink-volume.lua**: prints the volume of the default sink,
-    demonstrating :ref:`Core.require_api() <lua_core_api>` with the
-    *default-streams* and *mixer* plugins
+    demonstrating the :ref:`DefaultStreams <lua_default_stream_api>` and
+    :ref:`AudioMixer <lua_audio_mixer_api>` APIs
   - **interactive.lua**: an interactive script that also demonstrates how
     arguments are passed to a script; it accepts a JSON object as its second
     argument, for example::
