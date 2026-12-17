@@ -101,6 +101,11 @@ store_configured_default_streams_hook = SimpleEventHook {
                     ["port"] = parsed ["port"] }
       if not new_value.product then
         new_value.product, new_value.port = findEld (event:get_source (), new_value.name, new_value.stream)
+        -- find-configured-default-stream matches the metadata value
+        if new_value.product then
+          event:get_subject ():set (0, props ["event.subject.key"],
+              "Spa:String:JSON", Json.Object (new_value):to_string ())
+        end
       end
     end
 
