@@ -49,9 +49,9 @@ shared_library(
 )
 
 shared_library(
-  'wireplumber-module-notifications-api',
+  'wireplumber-module-notifications',
   [
-    'module-notifications-api.c',
+    'module-notifications.c',
   ],
   install : true,
   install_dir : wireplumber_module_dir,
@@ -75,9 +75,9 @@ shared_library(
 )
 
 shared_library(
-  'wireplumber-module-file-monitor-api',
+  'wireplumber-module-file-monitor',
   [
-    'module-file-monitor-api.c',
+    'module-file-monitor.c',
   ],
   install : true,
   install_dir : wireplumber_module_dir,

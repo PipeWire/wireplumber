@@ -37,11 +37,11 @@ test_file_monitor_setup (TestFixture * f, gconstpointer user_data)
   wp_base_test_fixture_setup (&f->base, WP_BASE_TEST_FLAG_DONT_CONNECT);
 
   wp_core_load_component (f->base.core,
-      "libwireplumber-module-file-monitor-api", "module", NULL, NULL, NULL,
+      "libwireplumber-module-file-monitor", "module", NULL, NULL, NULL,
       (GAsyncReadyCallback) on_plugin_loaded, f);
   g_main_loop_run (f->base.loop);
 
-  f->plugin = wp_plugin_find (f->base.core, "file-monitor-api");
+  f->plugin = wp_plugin_find (f->base.core, "file-monitor");
   g_assert_nonnull (f->plugin);
 
   f->path = g_strdup (g_getenv ("FILE_MONITOR_DIR"));

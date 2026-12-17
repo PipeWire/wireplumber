@@ -106,7 +106,7 @@ mute_alsa_devices_hook = SimpleEventHook {
     end
 
     -- Send notification if devices were muted
-    notifications = notifications or Plugin.find("notifications-api")
+    notifications = notifications or Plugin.find("notifications")
     if notifications ~= nil and send_notification then
       notifications:call ("send", I18n.gettext("Audio was auto-muted"),
           I18n.gettext("Active playback device was disconnected"))

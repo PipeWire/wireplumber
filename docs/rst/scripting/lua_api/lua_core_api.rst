@@ -136,19 +136,19 @@ For some functionality, though, the following static functions are exposed.
    it has been loaded. The plugin that a module provides can then be looked up
    with :func:`Plugin.find`.
 
-   For instance, the "libwireplumber-module-file-monitor-api" module provides the
-   "file-monitor-api" plugin, which can watch for changes on files from scripts,
+   For instance, the "libwireplumber-module-file-monitor" module provides the
+   "file-monitor" plugin, which can watch for changes on files from scripts,
    via action signals. It can be used like this:
 
    .. code-block:: lua
 
-      Core.load_component("libwireplumber-module-file-monitor-api", "module",
+      Core.load_component("libwireplumber-module-file-monitor", "module",
           function(err)
         if err then
           print("failed to load the module: " .. tostring(err))
           return
         end
-        local file_monitor = Plugin.find("file-monitor-api")
+        local file_monitor = Plugin.find("file-monitor")
         -- watch for changes on the files of /dev/snd
         file_monitor:call("add-watch", "/dev/snd", "m")
         file_monitor:connect("changed", function(fm, file, old, event)

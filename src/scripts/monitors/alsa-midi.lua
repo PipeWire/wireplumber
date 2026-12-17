@@ -45,7 +45,7 @@ end
 if GLib.access (SND_SEQ_PATH, "rw") then
   midi_node = CreateMidiNode ()
 elseif config.monitoring then
-  fm_plugin = Plugin.find("file-monitor-api")
+  fm_plugin = Plugin.find("file-monitor")
 end
 
 -- Only monitor the MIDI device if file does not exist and plugin API is loaded

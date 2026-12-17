@@ -146,7 +146,7 @@ wireplumber__module_init (WpCore * core, WpSpaJson * args, GError ** error)
 {
   return WP_PLUGIN (g_object_new (
       wp_notifications_plugin_get_type(),
-      "name", "notifications-api",
+      "name", "notifications",
       "core", core,
       NULL));
 }

@@ -10,9 +10,9 @@
 
 #include <wp/wp.h>
 
-WP_DEFINE_LOCAL_LOG_TOPIC ("m-file-monitor-api")
+WP_DEFINE_LOCAL_LOG_TOPIC ("m-file-monitor")
 
-struct _WpFileMonitorApi
+struct _WpFileMonitorPlugin
 {
   WpPlugin parent;
 
@@ -28,32 +28,32 @@ enum {
 
 static guint signals[N_SIGNALS] = {0};
 
-G_DECLARE_FINAL_TYPE (WpFileMonitorApi, wp_file_monitor_api, WP,
-    FILE_MONITOR_API, WpPlugin)
-G_DEFINE_TYPE (WpFileMonitorApi, wp_file_monitor_api, WP_TYPE_PLUGIN)
+G_DECLARE_FINAL_TYPE (WpFileMonitorPlugin, wp_file_monitor_plugin, WP,
+    FILE_MONITOR_PLUGIN, WpPlugin)
+G_DEFINE_TYPE (WpFileMonitorPlugin, wp_file_monitor_plugin, WP_TYPE_PLUGIN)
 
 static void
-wp_file_monitor_api_init (WpFileMonitorApi * self)
+wp_file_monitor_plugin_init (WpFileMonitorPlugin * self)
 {
   self->monitors = g_hash_table_new_full (g_str_hash, g_str_equal, g_free,
       g_object_unref);
 }
 
 static void
-wp_file_monitor_api_finalize (GObject * object)
+wp_file_monitor_plugin_finalize (GObject * object)
 {
-  WpFileMonitorApi * self = WP_FILE_MONITOR_API (object);
+  WpFileMonitorPlugin * self = WP_FILE_MONITOR_PLUGIN (object);
 
   g_clear_pointer (&self->monitors, g_hash_table_unref);
 
-  G_OBJECT_CLASS (wp_file_monitor_api_parent_class)->finalize (object);
+  G_OBJECT_CLASS (wp_file_monitor_plugin_parent_class)->finalize (object);
 }
 
 static void
 on_file_monitor_changed (GFileMonitor *monitor, GFile *file, GFile *other,
     GFileMonitorEvent evtype, gpointer data)
 {
-  WpFileMonitorApi * self = WP_FILE_MONITOR_API (data);
+  WpFileMonitorPlugin * self = WP_FILE_MONITOR_PLUGIN (data);
 
   g_autofree char *fpath = g_file_get_path (file);
   g_autofree char *opath = NULL;
@@ -105,7 +105,7 @@ on_file_monitor_changed (GFileMonitor *monitor, GFile *file, GFile *other,
 }
 
 static gboolean
-wp_file_monitor_api_add_watch (WpFileMonitorApi * self, const gchar *path,
+wp_file_monitor_plugin_add_watch (WpFileMonitorPlugin * self, const gchar *path,
     const gchar *flags_str)
 {
   g_autoptr (GError) e = NULL;
@@ -151,49 +151,50 @@ wp_file_monitor_api_add_watch (WpFileMonitorApi * self, const gchar *path,
 }
 
 static void
-wp_file_monitor_api_remove_watch (WpFileMonitorApi * self, const gchar *path)
+wp_file_monitor_plugin_remove_watch (WpFileMonitorPlugin * self,
+    const gchar *path)
 {
   g_hash_table_remove (self->monitors, path);
 }
 
 static void
-wp_file_monitor_api_enable (WpPlugin * plugin, WpTransition * transition)
+wp_file_monitor_plugin_enable (WpPlugin * plugin, WpTransition * transition)
 {
-  WpFileMonitorApi * self = WP_FILE_MONITOR_API (plugin);
+  WpFileMonitorPlugin * self = WP_FILE_MONITOR_PLUGIN (plugin);
 
   wp_object_update_features (WP_OBJECT (self), WP_PLUGIN_FEATURE_ENABLED, 0);
 }
 
 static void
-wp_file_monitor_api_disable (WpPlugin * plugin)
+wp_file_monitor_plugin_disable (WpPlugin * plugin)
 {
-  WpFileMonitorApi * self = WP_FILE_MONITOR_API (plugin);
+  WpFileMonitorPlugin * self = WP_FILE_MONITOR_PLUGIN (plugin);
 
   g_hash_table_remove_all (self->monitors);
 }
 
 static void
-wp_file_monitor_api_class_init (WpFileMonitorApiClass * klass)
+wp_file_monitor_plugin_class_init (WpFileMonitorPluginClass * klass)
 {
   GObjectClass *object_class = (GObjectClass *) klass;
   WpPluginClass *plugin_class = (WpPluginClass *) klass;
 
-  object_class->finalize = wp_file_monitor_api_finalize;
+  object_class->finalize = wp_file_monitor_plugin_finalize;
 
-  plugin_class->enable = wp_file_monitor_api_enable;
-  plugin_class->disable = wp_file_monitor_api_disable;
+  plugin_class->enable = wp_file_monitor_plugin_enable;
+  plugin_class->disable = wp_file_monitor_plugin_disable;
 
   signals[ACTION_ADD_WATCH] = g_signal_new_class_handler (
       "add-watch", G_TYPE_FROM_CLASS (klass),
       G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-      (GCallback) wp_file_monitor_api_add_watch,
+      (GCallback) wp_file_monitor_plugin_add_watch,
       NULL, NULL, NULL,
       G_TYPE_BOOLEAN, 2, G_TYPE_STRING, G_TYPE_STRING);
 
   signals[ACTION_REMOVE_WATCH] = g_signal_new_class_handler (
       "remove-watch", G_TYPE_FROM_CLASS (klass),
       G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
-      (GCallback) wp_file_monitor_api_remove_watch,
+      (GCallback) wp_file_monitor_plugin_remove_watch,
       NULL, NULL, NULL,
       G_TYPE_NONE, 1, G_TYPE_STRING);
 
@@ -206,8 +207,8 @@ wp_file_monitor_api_class_init (WpFileMonitorApiClass * klass)
 WP_PLUGIN_EXPORT WpPlugin *
 wireplumber__module_init (WpCore * core, WpSpaJson * args, GError ** error)
 {
-  return WP_PLUGIN (g_object_new (wp_file_monitor_api_get_type (),
-      "name", "file-monitor-api",
+  return WP_PLUGIN (g_object_new (wp_file_monitor_plugin_get_type (),
+      "name", "file-monitor",
       "core", core,
       NULL));
 }

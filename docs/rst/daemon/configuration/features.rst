@@ -179,7 +179,7 @@ Support components
    instance is responsible for, which matters in a
    :ref:`multi-instance setup <daemon_multi_instance>`.
 
-.. describe:: api.notifications
+.. describe:: support.notifications
 
    Provides an API for sending desktop notifications through
    ``org.freedesktop.Notifications``. It is used, for instance, to notify the
