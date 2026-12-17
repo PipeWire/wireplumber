@@ -13,8 +13,8 @@ msgstr ""
 "Project-Id-Version: pipewire.master-tx\n"
 "Report-Msgid-Bugs-To: https://gitlab.freedesktop.org/pipewire/wireplumber/-/"
 "issues\n"
-"POT-Creation-Date: 2026-12-12 14:02+0000\n"
-"PO-Revision-Date: 2026-12-14 09:33+0800\n"
+"POT-Creation-Date: 2026-12-16 14:51+0000\n"
+"PO-Revision-Date: 2026-12-17 10:12+0800\n"
 "Last-Translator: lumingzh <lumingzh@qq.com>\n"
 "Language-Team: Chinese (China) <i18n-zh@googlegroups.com>\n"
 "Language: zh_CN\n"
@@ -32,6 +32,7 @@ msgstr ""
 #.
 #. SPDX-License-Identifier: MIT
 #. unique device/node name tables
+#. graphics card descriptions: desc = gpu_descs_table[device_name]
 #. SPA ids to node names: name = id_name_table[device_id][node_id]
 #. nodes still being created: node = pending_nodes_table["device_id:node_id"]
 #. node error recovery state: recovery = device_recovery_table[device_name]
@@ -43,7 +44,7 @@ msgstr ""
 #. also sanitize description, replace ':' with ' '
 #. create the underlying hidden ALSA node
 #. not suitable for loopback
-#: src/scripts/monitors/alsa.lua:186
+#: src/scripts/monitors/alsa.lua:188
 #, lua-format
 msgid "Split %s"
 msgstr "分离 %s"
@@ -85,18 +86,37 @@ msgstr "分离 %s"
 #. ensure the device has an appropriate name
 #. deduplicate devices with the same name
 #. ensure the device has a description
-#: src/scripts/monitors/alsa.lua:677
+#: src/scripts/monitors/alsa.lua:684
 msgid "Loopback"
 msgstr "回环"
 
-#: src/scripts/monitors/alsa.lua:679
+#: src/scripts/monitors/alsa.lua:686
 msgid "Built-in Audio"
 msgstr "内置音频"
 
-#: src/scripts/monitors/alsa.lua:681
+#: src/scripts/monitors/alsa.lua:688
 msgid "Modem"
 msgstr "调制解调器"
 
+#: src/scripts/monitors/alsa.lua:694
+#, lua-format
+msgid "%s External Graphics Card"
+msgstr "%s 外部显卡"
+
+#: src/scripts/monitors/alsa.lua:695
+msgid "External Graphics Card"
+msgstr "外部显卡"
+
+#: src/scripts/monitors/alsa.lua:697
+#, lua-format
+msgid "%s Graphics Card"
+msgstr "%s 显卡"
+
+#: src/scripts/monitors/alsa.lua:698
+msgid "Graphics Card"
+msgstr "显卡"
+
+#. number cards of the same vendor, starting with the second one
 #. ensure the device has a nick
 #. set the icon name
 #. form factor -> icon
@@ -467,6 +487,3 @@ msgstr "记住和恢复媒体流目标"
 #: wireplumber.conf
 msgid "Restore target"
 msgstr "恢复目标"
-
-#~ msgid "Graphics Card"
-#~ msgstr "显卡"
