@@ -21,17 +21,31 @@ Script.async_activation = true
 -- the state meta storage
 state_meta = StateMetadata ("default-profile")
 
--- get the profile matching the stored profile by the ELD info
-local function movedProfile (device, stored, eld)
-  local indexes = {}
+-- the ELD of the HDMI route of each profile, by profile index
+local function getProfileElds (device)
+  local elds = {}
   for p in device:iterate_params ("EnumRoute") do
     local route = cutils.parseParam (p, "EnumRoute")
-    if route and dutils.eld_product (dutils.get_route_eld (route)) == dutils.eld_product (eld) then
-      for _, index in ipairs (route.profiles or {}) do
-        table.insert (indexes, index)
-      end
+    local eld = route and dutils.get_route_eld (route)
+    for _, index in ipairs (eld and route.profiles or {}) do
+      elds [index] = eld
     end
   end
+  return elds
+end
+
+-- the stored ELD, unless the profile was stored without it, e.g. by a client
+local function getStoredEld (dev_name, profile_name)
+  local value = state_meta:get (dev_name .. ":eld")
+  local stored = value and Json.Raw (value):parse ()
+  if type (stored) == "table" and stored.profile == profile_name then
+    return stored.eld
+  end
+end
+
+-- get the profile matching the stored profile by the ELD info
+local function movedProfile (device, stored, eld)
+  local elds = getProfileElds (device)
 
   -- "output:hdmi-stereo-extra1" -> "output:hdmi-stereo",
   -- "ac3-encoder:hdmi-output-1" -> "ac3-encoder:hdmi-output"
@@ -40,15 +54,17 @@ local function movedProfile (device, stored, eld)
   end
 
   -- the stored name wins when identical displays have the same ELD
-  local found = nil
+  local found, best = nil, 0
   for p in device:iterate_params ("EnumProfile") do
     local profile = cutils.parseParam (p, "EnumProfile")
-    if cutils.arrayContains (indexes, profile.index) and
-        base (profile.name) == base (stored) then
-      if profile.name == stored then
-        return profile.name
+    local profile_eld = elds [profile.index]
+    if base (profile.name) == base (stored) then
+      local score = (profile_eld == eld and 4 or 0) +
+          (dutils.eld_product (profile_eld) == dutils.eld_product (eld) and 2 or 0) +
+          (profile.name == stored and 1 or 0)
+      if score > best then
+        found, best = profile.name, score
       end
-      found = found or profile.name
     end
   end
   return found
@@ -80,7 +96,7 @@ find_stored_profile_hook = SimpleEventHook {
     end
 
     local profile_name = state_meta:get (dev_name)
-    local eld = state_meta:get (dev_name .. ":eld")
+    local eld = getStoredEld (dev_name, profile_name)
     if profile_name and eld then
       local name = movedProfile (device, profile_name, eld)
       if name and name ~= profile_name then
@@ -144,8 +160,11 @@ function updateStoredProfile (device, profile)
       "update stored profile to '%s' (%d) for device '%s'",
       profile.name, profile.index, dev_name))
 
+  local eld = getProfileElds (device) [profile.index]
+
   -- check if the new profile is the same as the current one
-  if state_meta:get (dev_name) == profile.name then
+  if state_meta:get (dev_name) == profile.name and
+      getStoredEld (dev_name, profile.name) == eld then
     log:debug (device, " ... profile is already stored")
     return
   end
@@ -167,16 +186,8 @@ function updateStoredProfile (device, profile)
   end
 
   state_meta:set (dev_name, profile.name)
-  local value = nil
-  for p in device:iterate_params ("EnumRoute") do
-    local route = cutils.parseParam (p, "EnumRoute")
-    local eld = route and dutils.get_route_eld (route)
-    if eld and cutils.arrayContains (route.profiles or {}, index) then
-      value = eld
-      break
-    end
-  end
-  state_meta:set (dev_name .. ":eld", value)
+  state_meta:set (dev_name .. ":eld", eld and
+      Json.Object { profile = profile.name, eld = eld }:to_string ())
 
   log:info (device, string.format (
       "stored profile '%s' (%d) for device '%s'",
