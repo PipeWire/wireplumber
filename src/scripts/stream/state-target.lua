@@ -66,66 +66,69 @@ restore_stream_target_hook = SimpleEventHook {
     },
   },
   execute = function (event)
-    local stream = event:get_subject ()
-    local stream_props = config.rules:get_updated_object_properties (stream)
-
-    if stream_props ["state.restore-target"] == "false" then
-      return
-    end
-
-    local key = formKey (stream, stream_props)
-    if not key then
-      return
-    end
-
-    local stored_values = getStoredStreamTarget (key)
-    if not stored_values or not stored_values.target then
-      return
-    end
-
-    -- check first if there is a defined target in the stream's properties
-    -- and skip restoring if this is the case (#335)
-    local target_in_props = stream_props ["target.stream"] or
-        stream_props ["target.object"] or stream_props ["node.target"]
-    if target_in_props then
-      log:debug (stream,
-          "Not restoring the target for " ..
-          tostring (stream_props ["node.name"]) ..
-          " because it is already set to " .. target_in_props)
-      return
-    end
-
-    local source = event:get_source ()
-    local streams_om = source:call ("get-object-manager", "stream")
-    local metadata_om = source:call ("get-object-manager", "metadata")
-
-    local target = stream_utils.find_stored (streams_om, nil,
-        stored_values.target, stored_values.stream, stored_values.product,
-        stored_values.port)
-    local target_serial = target and target:get_property ("object.serial")
-    local metadata = metadata_om:lookup {
-      Constraint { "metadata.name", "=", "default" }
-    }
-    if not target_serial or not metadata then
-      return
-    end
-
-    log:info (stream, "restore target from " .. key)
-
-    local node_id = stream:get_node_bound_id ()
-    local port_group = stream:get_port_group ()
-    if port_group then
-      local value = Json.Object {
-        ["target.object"] = target_serial,
-        ["target.stream"] = stored_values.stream,
-      }
-      metadata:set (node_id, "target.stream." .. port_group, "Spa:String:JSON",
-          value:to_string ())
-    else
-      metadata:set (node_id, "target.object", "Spa:Id", target_serial)
-    end
+    restoreTarget (event:get_source (), event:get_subject ())
   end
 }
+
+-- Restores the stored target of the stream
+function restoreTarget (source, stream)
+  local stream_props = config.rules:get_updated_object_properties (stream)
+
+  if stream_props ["state.restore-target"] == "false" then
+    return
+  end
+
+  local key = formKey (stream, stream_props)
+  if not key then
+    return
+  end
+
+  local stored_values = getStoredStreamTarget (key)
+  if not stored_values or not stored_values.target then
+    return
+  end
+
+  -- check first if there is a defined target in the stream's properties
+  -- and skip restoring if this is the case (#335)
+  local target_in_props = stream_props ["target.stream"] or
+      stream_props ["target.object"] or stream_props ["node.target"]
+  if target_in_props then
+    log:debug (stream,
+        "Not restoring the target for " ..
+        tostring (stream_props ["node.name"]) ..
+        " because it is already set to " .. target_in_props)
+    return
+  end
+
+  local streams_om = source:call ("get-object-manager", "stream")
+  local metadata_om = source:call ("get-object-manager", "metadata")
+
+  local target = stream_utils.find_stored (streams_om, nil,
+      stored_values.target, stored_values.stream, stored_values.product,
+      stored_values.port)
+  local target_serial = target and target:get_property ("object.serial")
+  local metadata = metadata_om:lookup {
+    Constraint { "metadata.name", "=", "default" }
+  }
+  if not target_serial or not metadata then
+    return
+  end
+
+  log:info (stream, "restore target from " .. key)
+
+  local node_id = stream:get_node_bound_id ()
+  local port_group = stream:get_port_group ()
+  if port_group then
+    local value = Json.Object {
+      ["target.object"] = target_serial,
+      ["target.stream"] = stored_values.stream,
+    }
+    metadata:set (node_id, "target.stream." .. port_group, "Spa:String:JSON",
+        value:to_string ())
+  else
+    metadata:set (node_id, "target.object", "Spa:Id", target_serial)
+  end
+end
 
 -- save "target.stream.<port-group>", "target.object" and "target.node" on
 -- metadata changes
