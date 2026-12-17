@@ -308,6 +308,7 @@ function saveRouteProps (dev_info, route, eld)
   local props = route.props.properties
   local key = routePropsKey (dev_info, route)
   local value = Json.Object {
+    eld = eld,
     volume = props.volume,
     mute = props.mute,
     channelVolumes = props.channelVolumes and Json.Array (props.channelVolumes),
@@ -348,8 +349,14 @@ function getStoredRouteProps (dev_info, route)
     end
   end
 
-  local props = route.eld and (get (route.eld) or get (dutils.eld_product (route.eld)))
-  return props or get (route.name) or {}
+  -- the props stored by name are of the same display, unless it was moved
+  local props = get (route.name)
+  if route.eld and (props == nil or props.eld ~= route.eld) then
+    props = get (route.eld) or get (dutils.eld_product (route.eld)) or props
+  end
+  props = props or {}
+  props.eld = nil
+  return props
 end
 
 -- stores an array with the route names that are selected
