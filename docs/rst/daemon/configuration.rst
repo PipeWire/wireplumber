@@ -23,6 +23,7 @@ the various options available.
    configuration/configuration_option_types.rst
    configuration/modifying_configuration.rst
    configuration/rules.rst
+   configuration/migration_0_5.rst
    configuration/migration.rst
    configuration/features.rst
    configuration/settings.rst

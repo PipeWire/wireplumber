@@ -5,6 +5,7 @@ sphinx_files += files(
   'configuration_option_types.rst',
   'modifying_configuration.rst',
   'rules.rst',
+  'migration_0_5.rst',
   'migration.rst',
   'features.rst',
   'settings.rst',
