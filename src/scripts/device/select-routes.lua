@@ -56,6 +56,8 @@ SimpleEventHook {
 
       -- find cached route information
       local route_info = dutils.find_route_info (dev_info, route, true)
+      -- hidden routes, like HDMI variants without a display, come back as new
+      route_info.appeared = dev_info.route_infos [route.index] == nil
 
       -- update properties
       route_info.prev_available = route_info.available
@@ -66,6 +68,10 @@ SimpleEventHook {
         if profile and cutils.arrayContains (route.profiles, profile.index) then
           avail_routes_changed = true
         end
+      end
+      if route_info.appeared and profile and
+          cutils.arrayContains (route.profiles, profile.index) then
+        avail_routes_changed = true
       end
 
       -- store
@@ -86,8 +92,8 @@ SimpleEventHook {
 
       -- if the profile changed, restore routes for that profile
       -- if any of the routes of the current profile changed in availability,
-      -- then try to select a new "best" route for each device and ignore
-      -- what was stored
+      -- try to restore the stored route, and if nothing is stored,
+      -- select a new "best" route for each device
       if profile_changed or avail_routes_changed then
         log:info (device,
             string.format ("restore routes for profile(%s) of device(%s)",

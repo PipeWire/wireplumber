@@ -24,12 +24,12 @@ Script.async_activation = true
 state_meta = StateMetadata ("default-routes")
 
 -- hook to restore routes selection for a newly selected profile
+-- or for routes that became available again
 find_stored_routes_hook = SimpleEventHook {
   name = "device/find-stored-routes",
   interests = {
     EventInterest {
       Constraint { "event.type", "=", "select-routes" },
-      Constraint { "profile.changed", "=", "true" },
       Constraint { "profile.active-device-ids", "is-present" },
     },
   },
@@ -37,6 +37,7 @@ find_stored_routes_hook = SimpleEventHook {
     local device = event:get_subject ()
     local event_properties = event:get_properties ()
     local profile_name = event_properties ["profile.name"]
+    local profile_changed = cutils.parseBool (event_properties ["profile.changed"])
     local active_ids = event_properties ["profile.active-device-ids"]
     local selected_routes = event:get_data ("selected-routes") or Properties()
 
@@ -72,7 +73,8 @@ find_stored_routes_hook = SimpleEventHook {
       local best = 0
       for _, ri in pairs (dev_info.route_infos) do
         if cutils.arrayContains (ri.devices, tonumber (device_id)) and
-            (ri.profiles == nil or cutils.arrayContains (ri.profiles, dev_info.active_profile)) then
+            (ri.profiles == nil or cutils.arrayContains (ri.profiles, dev_info.active_profile)) and
+            (profile_changed or ri.appeared or ri.available ~= ri.prev_available) then
           local score = (cutils.arrayContains (spr, ri.eld) and 4 or 0) +
               (cutils.arrayContains (spr_products, dutils.eld_product (ri.eld)) and 2 or 0) +
               (cutils.arrayContains (spr, ri.name) and 1 or 0)
