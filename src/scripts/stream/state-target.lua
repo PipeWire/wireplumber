@@ -70,8 +70,29 @@ restore_stream_target_hook = SimpleEventHook {
   end
 }
 
+-- hook to move the streams back to their target when it appears again
+restore_targets_on_target_added_hook = SimpleEventHook {
+  name = "stream/restore-targets-on-target-added",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "stream-added" },
+      Constraint { "kind", "=", StreamKind.TARGET, type = "gobject" },
+    },
+  },
+  execute = function (event)
+    local source = event:get_source ()
+    local streams_om = source:call ("get-object-manager", "stream")
+    for stream in streams_om:iterate {
+      type = "Stream",
+      Constraint { "kind", "=", StreamKind.SUBJECT, type = "gobject" },
+    } do
+      restoreTarget (source, stream, event:get_subject ())
+    end
+  end
+}
+
 -- Restores the stored target of the stream
-function restoreTarget (source, stream)
+function restoreTarget (source, stream, new_target)
   local stream_props = config.rules:get_updated_object_properties (stream)
 
   if stream_props ["state.restore-target"] == "false" then
@@ -106,6 +127,9 @@ function restoreTarget (source, stream)
   local target = stream_utils.find_stored (streams_om, nil,
       stored_values.target, stored_values.stream, stored_values.product,
       stored_values.port)
+  if new_target and (not target or target.id ~= new_target.id) then
+    return
+  end
   local target_serial = target and target:get_property ("object.serial")
   local metadata = metadata_om:lookup {
     Constraint { "metadata.name", "=", "default" }
@@ -273,9 +297,11 @@ end
 function toggleState (enable)
   if enable then
     restore_stream_target_hook:register ()
+    restore_targets_on_target_added_hook:register ()
     store_stream_target_hook:register ()
   else
     restore_stream_target_hook:remove ()
+    restore_targets_on_target_added_hook:remove ()
     store_stream_target_hook:remove ()
   end
 end
