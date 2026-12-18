@@ -63,18 +63,22 @@ static GOptionEntry entries[] =
   { NULL }
 };
 
-/*** WpInitTransition ***/
+/* WpInitTransition */
 
 struct _WpInitTransition
 {
   WpTransition parent;
-  guint plugins_loaded;
 };
 
 enum {
   STEP_CONNECT = WP_TRANSITION_STEP_CUSTOM_START,
-  STEP_ACTIVATE_PLUGINS,
-  STEP_ACTIVATE_SCRIPT,
+  STEP_LOAD_SETTINGS,
+  STEP_LOAD_STREAM_MANAGER,
+  STEP_LOAD_STREAM_LINK_MANAGER,
+  STEP_LOAD_DEFAULT_STREAMS,
+  STEP_LOAD_AUDIO_MIXER,
+  STEP_LOAD_LUA_SCRIPTING,
+  STEP_LOAD_SCRIPT,
 };
 
 G_DECLARE_FINAL_TYPE (WpInitTransition, wp_init_transition,
@@ -90,25 +94,22 @@ static guint
 wp_init_transition_get_next_step (WpTransition * transition, guint step)
 {
   switch (step) {
-  case WP_TRANSITION_STEP_NONE: return STEP_CONNECT;
-  case STEP_CONNECT:            return STEP_ACTIVATE_PLUGINS;
-  case STEP_ACTIVATE_SCRIPT:    return WP_TRANSITION_STEP_NONE;
-
-  case STEP_ACTIVATE_PLUGINS: {
-    WpInitTransition *self = WP_INIT_TRANSITION (transition);
-    if (self->plugins_loaded == 5)
-      return STEP_ACTIVATE_SCRIPT;
-    else
-      return STEP_ACTIVATE_PLUGINS;
-  }
-
+  case WP_TRANSITION_STEP_NONE:       return STEP_CONNECT;
+  case STEP_CONNECT:                  return STEP_LOAD_SETTINGS;
+  case STEP_LOAD_SETTINGS:            return STEP_LOAD_STREAM_MANAGER;
+  case STEP_LOAD_STREAM_MANAGER:      return STEP_LOAD_STREAM_LINK_MANAGER;
+  case STEP_LOAD_STREAM_LINK_MANAGER: return STEP_LOAD_DEFAULT_STREAMS;
+  case STEP_LOAD_DEFAULT_STREAMS:     return STEP_LOAD_AUDIO_MIXER;
+  case STEP_LOAD_AUDIO_MIXER:         return STEP_LOAD_LUA_SCRIPTING;
+  case STEP_LOAD_LUA_SCRIPTING:       return STEP_LOAD_SCRIPT;
+  case STEP_LOAD_SCRIPT:              return WP_TRANSITION_STEP_NONE;
   default:
     g_return_val_if_reached (WP_TRANSITION_STEP_ERROR);
   }
 }
 
 static void
-on_plugin_loaded (WpCore * core, GAsyncResult * res, WpInitTransition *self)
+on_component_loaded (WpCore * core, GAsyncResult * res, WpInitTransition *self)
 {
   GError *error = NULL;
 
@@ -116,8 +117,29 @@ on_plugin_loaded (WpCore * core, GAsyncResult * res, WpInitTransition *self)
     wp_transition_return_error (WP_TRANSITION (self), error);
     return;
   }
-  ++self->plugins_loaded;
   wp_transition_advance (WP_TRANSITION (self));
+}
+
+static void
+on_settings_loaded (WpCore * core, GAsyncResult * res, WpInitTransition *self)
+{
+  g_autoptr (GError) error = NULL;
+
+  /* scripts can run without the settings, e.g. if wireplumber is not running */
+  if (!wp_core_load_component_finish (core, res, &error))
+    fprintf (stderr, "Warning: could not load the settings: %s\n",
+        error->message);
+  wp_transition_advance (WP_TRANSITION (self));
+}
+
+static void
+load_component (WpInitTransition * self, const gchar * name,
+    const gchar * type, WpSpaJson * args, GAsyncReadyCallback callback)
+{
+  WpCore *core = wp_transition_get_source_object (WP_TRANSITION (self));
+
+  wp_core_load_component (core, name, type, args, NULL, NULL,
+      callback ? callback : (GAsyncReadyCallback) on_component_loaded, self);
 }
 
 static void
@@ -146,26 +168,38 @@ wp_init_transition_execute_step (WpTransition * transition, guint step)
         (GAsyncReadyCallback) on_core_activated, transition);
     break;
 
-  case STEP_ACTIVATE_PLUGINS: {
-    wp_core_load_component (core, "libwireplumber-module-lua-scripting",
-        "module", NULL, NULL, NULL, (GAsyncReadyCallback) on_plugin_loaded, self);
-    wp_core_load_component (core, "libwireplumber-module-standard-event-source",
-        "module", NULL, NULL, NULL, (GAsyncReadyCallback) on_plugin_loaded, self);
-    /* the streams are needed by the default-streams plugin */
-    wp_core_load_component (core, "stream-manager", "built-in", NULL, NULL,
-        NULL, (GAsyncReadyCallback) on_plugin_loaded, self);
-    wp_core_load_component (core, "default-streams", "built-in", NULL,
-        NULL, NULL, (GAsyncReadyCallback) on_plugin_loaded, self);
-    wp_core_load_component (core, "audio-mixer", "built-in", NULL, NULL, NULL,
-        (GAsyncReadyCallback) on_plugin_loaded, self);
+  case STEP_LOAD_SETTINGS: {
+    g_autoptr (WpSpaJson) args =
+        wp_spa_json_new_from_string ("{ wait-for-metadata = false }");
+    load_component (self, "settings-instance", "built-in", args,
+        (GAsyncReadyCallback) on_settings_loaded);
     break;
   }
 
-  case STEP_ACTIVATE_SCRIPT: {
-    wp_core_load_component (core, exec_script, "script/lua", exec_args, NULL, NULL,
-          (GAsyncReadyCallback) on_plugin_loaded, self);
+  case STEP_LOAD_STREAM_MANAGER:
+    load_component (self, "stream-manager", "built-in", NULL, NULL);
     break;
-  }
+
+  case STEP_LOAD_STREAM_LINK_MANAGER:
+    load_component (self, "stream-link-manager", "built-in", NULL, NULL);
+    break;
+
+  case STEP_LOAD_DEFAULT_STREAMS:
+    load_component (self, "default-streams", "built-in", NULL, NULL);
+    break;
+
+  case STEP_LOAD_AUDIO_MIXER:
+    load_component (self, "audio-mixer", "built-in", NULL, NULL);
+    break;
+
+  case STEP_LOAD_LUA_SCRIPTING:
+    load_component (self, "libwireplumber-module-lua-scripting", "module",
+        NULL, NULL);
+    break;
+
+  case STEP_LOAD_SCRIPT:
+    load_component (self, exec_script, "script/lua", exec_args, NULL);
+    break;
 
   case WP_TRANSITION_STEP_ERROR:
     break;
@@ -184,7 +218,7 @@ wp_init_transition_class_init (WpInitTransitionClass * klass)
   transition_class->execute_step = wp_init_transition_execute_step;
 }
 
-/*** WpExec ***/
+/* WpExec */
 
 typedef struct
 {

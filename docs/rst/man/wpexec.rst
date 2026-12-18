@@ -27,6 +27,12 @@ Scripts run under **wpexec** have access to the same
 :ref:`Lua API <scripting_lua_api>` as scripts loaded by the daemon, with the
 exception of a few functions that only make sense inside the daemon.
 
+Before running the script, **wpexec** loads the same components as
+**wpctl**: the settings, the stream manager, the stream link manager, the
+default streams and the audio mixer. Other components, such as
+``libwireplumber-module-standard-event-source``, which event hooks need, can
+be loaded with :func:`Core.load_component`.
+
 ARGUMENTS
 ---------
 
