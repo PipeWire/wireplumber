@@ -284,8 +284,8 @@ on_params_changed (GObject * obj, const gchar * param_name,
   if ((WP_IS_STREAM (obj) && !g_strcmp0 (param_name, "Props")) ||
       (WP_IS_DEVICE (obj) && !g_strcmp0 (param_name, "Route"))) {
     g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
-    wp_connection_sync (wp_core_get_connection (core),
-        NULL, (GAsyncReadyCallback) on_sync_done, self);
+    wp_connection_sync_closure (wp_core_get_connection (core), NULL,
+        g_cclosure_new_object (G_CALLBACK (on_sync_done), G_OBJECT (self)));
   }
 }
 
