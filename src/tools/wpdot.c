@@ -598,64 +598,174 @@ wp_dot_run (WpDot * self)
       NULL, (GAsyncReadyCallback) async_quit, self);
 }
 
+/* WpDotInitTransition */
+
+struct _WpDotInitTransition
+{
+  WpTransition parent;
+};
+
+enum {
+  STEP_CONNECT = WP_TRANSITION_STEP_CUSTOM_START,
+  STEP_LOAD_SETTINGS,
+  STEP_LOAD_STREAM_MANAGER,
+  STEP_LOAD_STREAM_LINK_MANAGER,
+  STEP_INSTALL_OM,
+};
+
+G_DECLARE_FINAL_TYPE (WpDotInitTransition, wpdot_init_transition,
+                      WPDOT, INIT_TRANSITION, WpTransition)
+G_DEFINE_TYPE (WpDotInitTransition, wpdot_init_transition, WP_TYPE_TRANSITION)
+
 static void
-on_om_installed (WpObjectManager *om, GAsyncResult *res, WpDot *dot)
+wpdot_init_transition_init (WpDotInitTransition * self)
+{
+}
+
+static guint
+wpdot_init_transition_get_next_step (WpTransition * transition, guint step)
+{
+  switch (step) {
+  case WP_TRANSITION_STEP_NONE:       return STEP_CONNECT;
+  case STEP_CONNECT:                  return STEP_LOAD_SETTINGS;
+  case STEP_LOAD_SETTINGS:            return STEP_LOAD_STREAM_MANAGER;
+  case STEP_LOAD_STREAM_MANAGER:      return STEP_LOAD_STREAM_LINK_MANAGER;
+  case STEP_LOAD_STREAM_LINK_MANAGER: return STEP_INSTALL_OM;
+  case STEP_INSTALL_OM:               return WP_TRANSITION_STEP_NONE;
+  default:
+    g_return_val_if_reached (WP_TRANSITION_STEP_ERROR);
+  }
+}
+
+static void
+on_core_activated (WpObject * core, GAsyncResult * res,
+    WpTransition * transition)
+{
+  WpDot *dot = wp_transition_get_data (transition);
+  GError *error = NULL;
+
+  if (!wp_object_activate_finish (core, res, &error)) {
+    dot->exit_code = 2;
+    wp_transition_return_error (transition, error);
+    return;
+  }
+  wp_transition_advance (transition);
+}
+
+static void
+on_settings_loaded (WpCore * core, GAsyncResult * res,
+    WpTransition * transition)
 {
   g_autoptr (GError) error = NULL;
 
-  if (!wp_object_activate_finish (WP_OBJECT (om), res, &error)) {
+  /* the graph can be generated without the settings, e.g. if wireplumber is
+   * not running */
+  if (!wp_core_load_component_finish (core, res, &error))
+    fprintf (stderr, "Warning: could not load the settings: %s\n",
+        error->message);
+  wp_transition_advance (transition);
+}
+
+static void
+on_component_loaded (WpCore * core, GAsyncResult * res,
+    WpTransition * transition)
+{
+  GError *error = NULL;
+
+  if (!wp_core_load_component_finish (core, res, &error)) {
+    wp_transition_return_error (transition, error);
+    return;
+  }
+  wp_transition_advance (transition);
+}
+
+static void
+on_om_installed (WpObject * om, GAsyncResult * res, WpTransition * transition)
+{
+  GError *error = NULL;
+
+  if (!wp_object_activate_finish (om, res, &error)) {
+    wp_transition_return_error (transition, error);
+    return;
+  }
+  wp_transition_advance (transition);
+}
+
+static void
+load_component (WpTransition * transition, const gchar * name,
+    WpSpaJson * args, GAsyncReadyCallback callback)
+{
+  WpCore *core = wp_transition_get_source_object (transition);
+
+  wp_core_load_component (core, name, "built-in", args, NULL, NULL,
+      callback ? callback : (GAsyncReadyCallback) on_component_loaded,
+      transition);
+}
+
+static void
+wpdot_init_transition_execute_step (WpTransition * transition, guint step)
+{
+  WpDot *dot = wp_transition_get_data (transition);
+
+  switch (step) {
+  case STEP_CONNECT:
+    wp_object_activate (WP_OBJECT (dot->core), WP_CORE_FEATURE_CONNECTED,
+        NULL, (GAsyncReadyCallback) on_core_activated, transition);
+    break;
+
+  case STEP_LOAD_SETTINGS: {
+    g_autoptr (WpSpaJson) args =
+        wp_spa_json_new_from_string ("{ wait-for-metadata = false }");
+    load_component (transition, "settings-instance", args,
+        (GAsyncReadyCallback) on_settings_loaded);
+    break;
+  }
+
+  case STEP_LOAD_STREAM_MANAGER:
+    load_component (transition, "stream-manager", NULL, NULL);
+    break;
+
+  case STEP_LOAD_STREAM_LINK_MANAGER:
+    load_component (transition, "stream-link-manager", NULL, NULL);
+    break;
+
+  case STEP_INSTALL_OM:
+    wp_object_activate (WP_OBJECT (dot->om),
+        WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
+        (GAsyncReadyCallback) on_om_installed, transition);
+    break;
+
+  case WP_TRANSITION_STEP_ERROR:
+    break;
+
+  default:
+    g_assert_not_reached ();
+  }
+}
+
+static void
+wpdot_init_transition_class_init (WpDotInitTransitionClass * klass)
+{
+  WpTransitionClass * transition_class = (WpTransitionClass *) klass;
+
+  transition_class->get_next_step = wpdot_init_transition_get_next_step;
+  transition_class->execute_step = wpdot_init_transition_execute_step;
+}
+
+static void
+on_init_done (WpCore * core, GAsyncResult * res, WpDot * dot)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (!wp_transition_finish (res, &error)) {
     fprintf (stderr, "%s\n", error->message);
-    dot->exit_code = 1;
+    if (dot->exit_code == 0)
+      dot->exit_code = 1;
     g_main_loop_quit (dot->loop);
     return;
   }
 
   wp_dot_run (dot);
-}
-
-static void
-on_stream_link_manager_loaded (WpCore * core, GAsyncResult * res, WpDot * dot)
-{
-  g_autoptr (GError) error = NULL;
-
-  if (!wp_core_load_component_finish (core, res, &error)) {
-    fprintf (stderr, "%s\n", error->message);
-    dot->exit_code = 1;
-    g_main_loop_quit (dot->loop);
-    return;
-  }
-
-  wp_object_activate (WP_OBJECT (dot->om),
-      WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
-      (GAsyncReadyCallback) on_om_installed, dot);
-}
-
-static void
-on_stream_manager_loaded (WpCore * core, GAsyncResult * res, WpDot * dot)
-{
-  g_autoptr (GError) error = NULL;
-
-  if (!wp_core_load_component_finish (core, res, &error)) {
-    fprintf (stderr, "%s\n", error->message);
-    dot->exit_code = 1;
-    g_main_loop_quit (dot->loop);
-    return;
-  }
-
-  wp_core_load_component (core, "stream-link-manager", "built-in", NULL, NULL,
-      NULL, (GAsyncReadyCallback) on_stream_link_manager_loaded, dot);
-}
-
-static void
-on_core_activated (WpObject * core, GAsyncResult * res, WpDot * dot)
-{
-  g_autoptr (GError) error = NULL;
-
-  if (!wp_object_activate_finish (core, res, &error)) {
-    fprintf (stderr, "%s\n", error->message);
-    dot->exit_code = 2;
-    g_main_loop_quit (dot->loop);
-  }
 }
 
 gint
@@ -664,6 +774,7 @@ main (gint argc, gchar **argv)
   g_auto (WpDot) dot = {0};
   g_autoptr (GError) error = NULL;
   GOptionGroup *group = NULL;
+  WpTransition *transition;
 
   setlocale (LC_ALL, "");
   setlocale (LC_NUMERIC, "C");
@@ -700,14 +811,14 @@ main (gint argc, gchar **argv)
     return 1;
   }
 
-  wp_core_load_component (dot.core, "stream-manager", "built-in", NULL, NULL,
-      NULL, (GAsyncReadyCallback) on_stream_manager_loaded, &dot);
-
-  wp_object_activate (WP_OBJECT (dot.core), WP_CORE_FEATURE_CONNECTED, NULL,
-      (GAsyncReadyCallback) on_core_activated, &dot);
-
   g_signal_connect_swapped (wp_core_get_connection (dot.core), "disconnected",
       (GCallback) g_main_loop_quit, dot.loop);
+
+  /* connect, load the components and generate the graph */
+  transition = wp_transition_new (wpdot_init_transition_get_type (), dot.core,
+      NULL, (GAsyncReadyCallback) on_init_done, &dot);
+  wp_transition_set_data (transition, &dot, NULL);
+  wp_transition_advance (transition);
 
   g_main_loop_run (dot.loop);
   return dot.exit_code;
