@@ -227,20 +227,16 @@ static void
 on_core_done (WpConnection * connection, GAsyncResult * res, GClosure * closure)
 {
   g_autoptr (GError) error = NULL;
-  GValue vals[2] = { G_VALUE_INIT, G_VALUE_INIT };
-  int n_vals = 1;
-  gint seq = wp_connection_sync_finish (connection, res, &error);
+  GValue val = G_VALUE_INIT;
+  int n_vals = 0;
 
-  g_value_init (&vals[0], G_TYPE_INT);
-  g_value_set_int (&vals[0], seq);
-  if (seq < 0) {
-    g_value_init (&vals[1], G_TYPE_ERROR);
-    g_value_set_boxed (&vals[1], error);
-    n_vals = 2;
+  if (wp_connection_sync_finish (connection, res, &error) < 0) {
+    g_value_init (&val, G_TYPE_ERROR);
+    g_value_set_boxed (&val, error);
+    n_vals = 1;
   }
-  g_closure_invoke (closure, NULL, n_vals, vals, NULL);
-  g_value_unset (&vals[0]);
-  g_value_unset (&vals[1]);
+  g_closure_invoke (closure, NULL, n_vals, &val, NULL);
+  g_value_unset (&val);
   g_closure_invalidate (closure);
   g_closure_unref (closure);
 }

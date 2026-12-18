@@ -112,10 +112,8 @@ For some functionality, though, the following static functions are exposed.
    Calls *callback* after synchronizing the transaction state with PipeWire
 
    :param function callback: a function to be called after syncing with PipeWire;
-      the function takes the sequence number of the sync operation, or a
-      negative value if something went wrong, and a GError (see
-      :func:`Object.activate`) if something went wrong or nil otherwise; it
-      returns nothing
+      the function takes a GError (see :func:`Object.activate`) if something
+      went wrong or nil otherwise; it returns nothing
    :returns: the sequence number of the sync operation, or a negative errno if
       an error occurred before returning from this function
    :rtype: integer
