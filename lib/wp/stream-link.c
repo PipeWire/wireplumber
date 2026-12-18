@@ -6,15 +6,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include <stdio.h>
-#include <errno.h>
-
 #include <spa/param/audio/type-info.h>
 #include <spa/utils/string.h>
 #include <pipewire/keys.h>
 
 #include "private/stream-link.h"
-#include "private/stream.h"
 #include "proxy-interfaces.h"
 #include "object-manager.h"
 #include "core.h"
@@ -241,11 +237,10 @@ on_stream_port_removed (WpStream *stream, WpPort *port, WpStreamLink *self)
 
 struct port
 {
-  guint32 node_id;
-  guint32 port_id;
+  guint32 id;
   guint32 index;
-  guint32 channel_id;
-  gboolean visited;
+  guint32 channel;
+  gboolean linked;
 };
 
 static gint
@@ -256,10 +251,9 @@ compare_ports_by_index (gconstpointer a, gconstpointer b)
   return (pa->index > pb->index) - (pa->index < pb->index);
 }
 
-/* Ports sorted by index, so that ports scoring the same, such as the AUX ones,
- * are paired in order */
+/* The ports of the iterator, sorted by index */
 static GArray *
-collect_ports (WpIterator *it, guint32 node_id)
+collect_ports (WpIterator *it)
 {
   GArray *ports = g_array_new (FALSE, TRUE, sizeof (struct port));
   g_auto (GValue) item = G_VALUE_INIT;
@@ -271,18 +265,15 @@ collect_ports (WpIterator *it, guint32 node_id)
     struct port port = { 0, };
     const gchar *str;
 
-    port.node_id = node_id;
-    port.port_id = wp_proxy_get_bound_id (WP_PROXY (p));
+    port.id = wp_proxy_get_bound_id (WP_PROXY (p));
     str = wp_properties_get (props, PW_KEY_PORT_ID);
     port.index = str ? (guint32) g_ascii_strtoull (str, NULL, 10) : G_MAXUINT32;
-
-    /* Find the audio channel ID */
     str = wp_properties_get (props, PW_KEY_AUDIO_CHANNEL);
     if (str) {
       WpSpaIdValue idval = wp_spa_id_value_from_short_name (
           "Spa:Enum:AudioChannel", str);
       if (idval)
-        port.channel_id = wp_spa_id_value_number (idval);
+        port.channel = wp_spa_id_value_number (idval);
     }
 
     g_array_append_val (ports, port);
@@ -292,43 +283,55 @@ collect_ports (WpIterator *it, guint32 node_id)
   return ports;
 }
 
-/* The first 2 AUX channels are used as FL and FR */
-static gboolean
-is_aux_front_pair (guint32 a, guint32 b)
+static inline gboolean
+is_pair (guint32 a, guint32 b, guint32 x, guint32 y)
 {
-  return (a == SPA_AUDIO_CHANNEL_AUX0 && b == SPA_AUDIO_CHANNEL_FL) ||
-      (a == SPA_AUDIO_CHANNEL_AUX1 && b == SPA_AUDIO_CHANNEL_FR);
+  return (a == x && b == y) || (a == y && b == x);
 }
 
-static inline int
-score_ports (struct port *out, struct port *in)
+/* How well two channels match, from 4 for the same channel to 0 for channels
+ * that are never linked */
+static gint
+match_channels (guint32 a, guint32 b)
 {
-  int score = 0;
+  if (a == b)
+    return 4;
+  if (is_pair (a, b, SPA_AUDIO_CHANNEL_SL, SPA_AUDIO_CHANNEL_RL) ||
+      is_pair (a, b, SPA_AUDIO_CHANNEL_SR, SPA_AUDIO_CHANNEL_RR) ||
+      is_pair (a, b, SPA_AUDIO_CHANNEL_AUX0, SPA_AUDIO_CHANNEL_FL) ||
+      is_pair (a, b, SPA_AUDIO_CHANNEL_AUX1, SPA_AUDIO_CHANNEL_FR))
+    return 3;
+  if (is_pair (a, b, SPA_AUDIO_CHANNEL_FC, SPA_AUDIO_CHANNEL_MONO))
+    return 2;
+  if (a == SPA_AUDIO_CHANNEL_UNKNOWN || a == SPA_AUDIO_CHANNEL_MONO ||
+      b == SPA_AUDIO_CHANNEL_UNKNOWN || b == SPA_AUDIO_CHANNEL_MONO)
+    return 1;
+  return 0;
+}
 
-  if (out->channel_id == in->channel_id)
-    score += 100;
-  else if ((out->channel_id == SPA_AUDIO_CHANNEL_SL && in->channel_id == SPA_AUDIO_CHANNEL_RL) ||
-      (out->channel_id == SPA_AUDIO_CHANNEL_RL && in->channel_id == SPA_AUDIO_CHANNEL_SL) ||
-      (out->channel_id == SPA_AUDIO_CHANNEL_SR && in->channel_id == SPA_AUDIO_CHANNEL_RR) ||
-      (out->channel_id == SPA_AUDIO_CHANNEL_RR && in->channel_id == SPA_AUDIO_CHANNEL_SR))
-    score += 60;
-  else if ((out->channel_id == SPA_AUDIO_CHANNEL_FC && in->channel_id == SPA_AUDIO_CHANNEL_MONO) ||
-      (out->channel_id == SPA_AUDIO_CHANNEL_MONO && in->channel_id == SPA_AUDIO_CHANNEL_FC))
-    score += 50;
-  else if (in->channel_id == SPA_AUDIO_CHANNEL_UNKNOWN ||
-      in->channel_id == SPA_AUDIO_CHANNEL_MONO ||
-      out->channel_id == SPA_AUDIO_CHANNEL_UNKNOWN ||
-      out->channel_id == SPA_AUDIO_CHANNEL_MONO)
-    score += 10;
-  else if (is_aux_front_pair (out->channel_id, in->channel_id) ||
-      is_aux_front_pair (in->channel_id, out->channel_id))
-    score += 60;
-  if (score > 0 && !in->visited)
-    score += 5;
-  if (score <= 10)
-    score = 0;
+/* The best matching input port, or NULL if it is linked already. A free port
+ * wins over a linked one that matches as well, and a port matched only through
+ * an unknown or mono channel is skipped once linked. */
+static struct port *
+find_input_port (GArray *in_ports, struct port *out_port)
+{
+  struct port *best = NULL;
+  gint best_match = 0;
 
-  return score;
+  for (guint i = 0; i < in_ports->len; i++) {
+    struct port *in_port = &g_array_index (in_ports, struct port, i);
+    gint match = match_channels (out_port->channel, in_port->channel);
+
+    if (match == 1 && in_port->linked)
+      continue;
+    if (match > best_match ||
+        (match == best_match && best && best->linked && !in_port->linked)) {
+      best = in_port;
+      best_match = match;
+    }
+  }
+
+  return (best && !best->linked) ? best : NULL;
 }
 
 static void
@@ -433,7 +436,6 @@ create_links (WpStreamLink *self, WpTransition * transition)
   g_autoptr (WpStream) input_stream = NULL;
   g_autoptr (WpStream) output_stream = NULL;
   guint32 out_node_id, in_node_id;
-  guint n_out_ports, n_in_ports;
   g_autoptr (WpIterator) out_ports = NULL;
   g_autoptr (WpIterator) in_ports = NULL;
   g_autoptr (GArray) in_ports_arr = NULL;
@@ -465,63 +467,40 @@ create_links (WpStreamLink *self, WpTransition * transition)
     return;
   }
 
-  /* Make sure both streams have at least 1 port */
-  n_out_ports = priv->is_output_stream_monitor ?
-      wp_stream_get_monitor_ports_count (output_stream) :
-      wp_stream_get_ports_count (output_stream);
-  n_in_ports = wp_stream_get_ports_count (input_stream);
-  if (n_out_ports == 0 || n_in_ports == 0) {
-    stream_link_abort (self, transition, g_error_new (WP_DOMAIN_LIBRARY,
-        WP_LIBRARY_ERROR_INVARIANT,
-        "cannot link streams without ports: n_out_ports=%u n_in_ports=%u",
-        n_out_ports, n_in_ports));
-    return;
-  }
-
-  /* Get input/output ports iterator */
+  /* Get the ports */
   out_ports = priv->is_output_stream_monitor ?
       wp_stream_new_monitor_ports_iterator (output_stream) :
       wp_stream_new_ports_iterator (output_stream);
   in_ports = wp_stream_new_ports_iterator (input_stream);
+  out_ports_arr = collect_ports (out_ports);
+  in_ports_arr = collect_ports (in_ports);
+  if (out_ports_arr->len == 0 || in_ports_arr->len == 0) {
+    stream_link_abort (self, transition, g_error_new (WP_DOMAIN_LIBRARY,
+        WP_LIBRARY_ERROR_INVARIANT,
+        "cannot link streams without ports: n_out_ports=%u n_in_ports=%u",
+        out_ports_arr->len, in_ports_arr->len));
+    return;
+  }
 
-  /* Transfer the ports to arrays so we can mark them as already visited */
-  in_ports_arr = collect_ports (in_ports, in_node_id);
-  out_ports_arr = collect_ports (out_ports, out_node_id);
-
-  /* Now loop over the out ports and figure out where they should be linked */
+  /* Link each output port to its best input port, if any */
   priv->n_pending_managed_links = 0;
   for (guint i = 0; i < out_ports_arr->len; i++) {
     struct port *out_port = &g_array_index (out_ports_arr, struct port, i);
-    g_autoptr (WpProperties) link_props = NULL;
-    gint best_score = 0;
-    struct port *best_port = NULL;
+    struct port *in_port = find_input_port (in_ports_arr, out_port);
+    WpProperties *link_props;
     g_autoptr (WpLink) link = NULL;
 
-    for (guint j = 0; j < in_ports_arr->len; j++) {
-      struct port *in_port = &g_array_index (in_ports_arr, struct port, j);
-      gint score = score_ports (out_port, in_port);
-      if (score > best_score) {
-        best_score = score;
-        best_port = in_port;
-      }
-    }
-
-    /* Not all output ports have to be linked */
-    if (!best_port || best_port->visited)
+    if (!in_port)
       continue;
-
-    best_port->visited = TRUE;
-
-    /* Create the link properties */
-    link_props = wp_properties_new_empty ();
-    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_NODE, "%u", out_port->node_id);
-    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_PORT, "%u", out_port->port_id);
-    wp_properties_setf (link_props, PW_KEY_LINK_INPUT_NODE, "%u", best_port->node_id);
-    wp_properties_setf (link_props, PW_KEY_LINK_INPUT_PORT, "%u", best_port->port_id);
+    in_port->linked = TRUE;
 
     /* Create the link */
-    link = wp_link_new_from_factory (core, "link-factory",
-        wp_properties_ref (link_props));
+    link_props = wp_properties_new_empty ();
+    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_NODE, "%u", out_node_id);
+    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_PORT, "%u", out_port->id);
+    wp_properties_setf (link_props, PW_KEY_LINK_INPUT_NODE, "%u", in_node_id);
+    wp_properties_setf (link_props, PW_KEY_LINK_INPUT_PORT, "%u", in_port->id);
+    link = wp_link_new_from_factory (core, "link-factory", link_props);
     g_signal_connect_object (link, "state-changed",
         G_CALLBACK (on_link_state_changed), self, 0);
 
