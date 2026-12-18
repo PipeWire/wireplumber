@@ -34,7 +34,6 @@ struct _WpCtl
   WpCore *core;
   WpObjectManager *om;
   void (*run) (WpCtl *);
-  guint pending_components;
   gint exit_code;
 };
 
@@ -3468,59 +3467,67 @@ static const struct subcommand {
   },
 };
 
-static void
-on_om_installed (WpObjectManager * om, GAsyncResult * res, WpCtl * ctl)
+/* WpCtlInitTransition */
+
+struct _WpCtlInitTransition
 {
-  g_autoptr (GError) error = NULL;
+  WpTransition parent;
+};
 
-  if (!wp_object_activate_finish (WP_OBJECT (om), res, &error)) {
-    fprintf (stderr, "%s\n", error->message);
-    ctl->exit_code = 1;
-    g_main_loop_quit (ctl->loop);
-    return;
+enum {
+  STEP_CONNECT = WP_TRANSITION_STEP_CUSTOM_START,
+  STEP_LOAD_SETTINGS,
+  STEP_LOAD_STREAM_MANAGER,
+  STEP_LOAD_STREAM_LINK_MANAGER,
+  STEP_LOAD_DEFAULT_STREAMS,
+  STEP_LOAD_AUDIO_MIXER,
+  STEP_INSTALL_OM,
+};
+
+G_DECLARE_FINAL_TYPE (WpCtlInitTransition, wpctl_init_transition,
+                      WPCTL, INIT_TRANSITION, WpTransition)
+G_DEFINE_TYPE (WpCtlInitTransition, wpctl_init_transition, WP_TYPE_TRANSITION)
+
+static void
+wpctl_init_transition_init (WpCtlInitTransition * self)
+{
+}
+
+static guint
+wpctl_init_transition_get_next_step (WpTransition * transition, guint step)
+{
+  switch (step) {
+  case WP_TRANSITION_STEP_NONE:       return STEP_CONNECT;
+  case STEP_CONNECT:                  return STEP_LOAD_SETTINGS;
+  case STEP_LOAD_SETTINGS:            return STEP_LOAD_STREAM_MANAGER;
+  case STEP_LOAD_STREAM_MANAGER:      return STEP_LOAD_STREAM_LINK_MANAGER;
+  case STEP_LOAD_STREAM_LINK_MANAGER: return STEP_LOAD_DEFAULT_STREAMS;
+  case STEP_LOAD_DEFAULT_STREAMS:     return STEP_LOAD_AUDIO_MIXER;
+  case STEP_LOAD_AUDIO_MIXER:         return STEP_INSTALL_OM;
+  case STEP_INSTALL_OM:               return WP_TRANSITION_STEP_NONE;
+  default:
+    g_return_val_if_reached (WP_TRANSITION_STEP_ERROR);
   }
-
-  ctl->run (ctl);
 }
 
 static void
-on_component_loaded (WpCore * core, GAsyncResult * res, WpCtl *ctl)
+on_core_activated (WpObject * core, GAsyncResult * res,
+    WpTransition * transition)
 {
+  WpCtl *ctl = wp_transition_get_data (transition);
   GError *error = NULL;
 
-  if (!wp_core_load_component_finish (core, res, &error)) {
-    fprintf (stderr, "%s\n", error->message);
-    ctl->exit_code = 1;
-    g_main_loop_quit (ctl->loop);
+  if (!wp_object_activate_finish (core, res, &error)) {
+    ctl->exit_code = 2;
+    wp_transition_return_error (transition, error);
     return;
   }
-
-  if (--ctl->pending_components == 0) {
-    wp_object_activate (WP_OBJECT (ctl->om),
-        WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
-        (GAsyncReadyCallback) on_om_installed, ctl);
-  }
+  wp_transition_advance (transition);
 }
 
 static void
-on_stream_manager_loaded (WpCore * core, GAsyncResult * res, WpCtl * ctl)
-{
-  g_autoptr (GError) error = NULL;
-
-  if (!wp_core_load_component_finish (core, res, &error)) {
-    fprintf (stderr, "%s\n", error->message);
-    ctl->exit_code = 1;
-    g_main_loop_quit (ctl->loop);
-    return;
-  }
-
-  /* the stream links are made from the streams, so they need to exist */
-  wp_core_load_component (core, "stream-link-manager", "built-in", NULL, NULL,
-      NULL, (GAsyncReadyCallback) on_component_loaded, ctl);
-}
-
-static void
-on_settings_loaded (WpCore * core, GAsyncResult * res, WpCtl * ctl)
+on_settings_loaded (WpCore * core, GAsyncResult * res,
+    WpTransition * transition)
 {
   g_autoptr (GError) error = NULL;
 
@@ -3529,22 +3536,120 @@ on_settings_loaded (WpCore * core, GAsyncResult * res, WpCtl * ctl)
   if (!wp_core_load_component_finish (core, res, &error))
     fprintf (stderr, "Warning: could not load the settings: %s\n",
         error->message);
-
-  /* the stream manager uses the settings, so they need to be loaded */
-  wp_core_load_component (core, "stream-manager", "built-in", NULL, NULL,
-      NULL, (GAsyncReadyCallback) on_stream_manager_loaded, ctl);
+  wp_transition_advance (transition);
 }
 
 static void
-on_core_activated (WpObject * core, GAsyncResult * res, WpCtl * ctl)
+on_component_loaded (WpCore * core, GAsyncResult * res,
+    WpTransition * transition)
+{
+  GError *error = NULL;
+
+  if (!wp_core_load_component_finish (core, res, &error)) {
+    wp_transition_return_error (transition, error);
+    return;
+  }
+  wp_transition_advance (transition);
+}
+
+static void
+on_om_installed (WpObject * om, GAsyncResult * res, WpTransition * transition)
+{
+  GError *error = NULL;
+
+  if (!wp_object_activate_finish (om, res, &error)) {
+    wp_transition_return_error (transition, error);
+    return;
+  }
+  wp_transition_advance (transition);
+}
+
+static void
+load_component (WpTransition * transition, const gchar * name,
+    WpSpaJson * args, GAsyncReadyCallback callback)
+{
+  WpCore *core = wp_transition_get_source_object (transition);
+
+  wp_core_load_component (core, name, "built-in", args, NULL, NULL,
+      callback ? callback : (GAsyncReadyCallback) on_component_loaded,
+      transition);
+}
+
+static void
+wpctl_init_transition_execute_step (WpTransition * transition, guint step)
+{
+  WpCtl *ctl = wp_transition_get_data (transition);
+
+  switch (step) {
+  case STEP_CONNECT:
+    wp_object_activate (WP_OBJECT (ctl->core), WP_CORE_FEATURE_CONNECTED,
+        NULL, (GAsyncReadyCallback) on_core_activated, transition);
+    break;
+
+  case STEP_LOAD_SETTINGS: {
+    g_autoptr (WpSpaJson) args =
+        wp_spa_json_new_from_string ("{ wait-for-metadata = false }");
+    load_component (transition, "settings-instance", args,
+        (GAsyncReadyCallback) on_settings_loaded);
+    break;
+  }
+
+  case STEP_LOAD_STREAM_MANAGER:
+    load_component (transition, "stream-manager", NULL, NULL);
+    break;
+
+  case STEP_LOAD_STREAM_LINK_MANAGER:
+    load_component (transition, "stream-link-manager", NULL, NULL);
+    break;
+
+  case STEP_LOAD_DEFAULT_STREAMS:
+    load_component (transition, "default-streams", NULL, NULL);
+    break;
+
+  case STEP_LOAD_AUDIO_MIXER: {
+    g_autoptr (WpSpaJson) args =
+        wp_spa_json_new_from_string ("{ scale = cubic }");
+    load_component (transition, "audio-mixer", args, NULL);
+    break;
+  }
+
+  case STEP_INSTALL_OM:
+    wp_object_activate (WP_OBJECT (ctl->om),
+        WP_OBJECT_MANAGER_FEATURE_INSTALLED, NULL,
+        (GAsyncReadyCallback) on_om_installed, transition);
+    break;
+
+  case WP_TRANSITION_STEP_ERROR:
+    break;
+
+  default:
+    g_assert_not_reached ();
+  }
+}
+
+static void
+wpctl_init_transition_class_init (WpCtlInitTransitionClass * klass)
+{
+  WpTransitionClass * transition_class = (WpTransitionClass *) klass;
+
+  transition_class->get_next_step = wpctl_init_transition_get_next_step;
+  transition_class->execute_step = wpctl_init_transition_execute_step;
+}
+
+static void
+on_init_done (WpCore * core, GAsyncResult * res, WpCtl * ctl)
 {
   g_autoptr (GError) error = NULL;
 
-  if (!wp_object_activate_finish (core, res, &error)) {
+  if (!wp_transition_finish (res, &error)) {
     fprintf (stderr, "%s\n", error->message);
-    ctl->exit_code = 2;
+    if (ctl->exit_code == 0)
+      ctl->exit_code = 1;
     g_main_loop_quit (ctl->loop);
+    return;
   }
+
+  ctl->run (ctl);
 }
 
 gint
@@ -3554,8 +3659,7 @@ main (gint argc, gchar **argv)
   const struct subcommand *cmd = NULL;
   g_autoptr (GError) error = NULL;
   g_autofree gchar *summary = NULL;
-  g_autoptr (WpSpaJson) settings_args = NULL;
-  g_autoptr (WpSpaJson) mixer_args = NULL;
+  WpTransition *transition;
 
   setlocale (LC_ALL, "");
   setlocale (LC_NUMERIC, "C");
@@ -3637,32 +3741,17 @@ main (gint argc, gchar **argv)
     return ctl.exit_code;
   }
 
-  /* load the settings, then stream-manager and finally stream-link-manager */
-  settings_args = wp_spa_json_new_from_string ("{ wait-for-metadata = false }");
-  ctl.pending_components++;
-  wp_core_load_component (ctl.core, "settings-instance", "built-in",
-      settings_args, NULL, NULL, (GAsyncReadyCallback) on_settings_loaded,
-      &ctl);
-
-  /* load the default-streams and audio-mixer */
-  ctl.pending_components++;
-  wp_core_load_component (ctl.core, "default-streams", "built-in",
-      NULL, NULL, NULL, (GAsyncReadyCallback) on_component_loaded, &ctl);
-  mixer_args = wp_spa_json_new_from_string ("{ scale = cubic }");
-  ctl.pending_components++;
-  wp_core_load_component (ctl.core, "audio-mixer", "built-in",
-      mixer_args, NULL, NULL, (GAsyncReadyCallback) on_component_loaded, &ctl);
-
-  /* connect */
-  wp_object_activate (WP_OBJECT (ctl.core), WP_CORE_FEATURE_CONNECTED, NULL,
-      (GAsyncReadyCallback) on_core_activated, &ctl);
-
-  /* run */
   g_signal_connect_swapped (wp_core_get_connection (ctl.core), "disconnected",
       (GCallback) g_main_loop_quit, ctl.loop);
   ctl.run = cmd->run;
 
-  /* the activations above may have already failed */
+  /* connect, load the components and run the subcommand */
+  transition = wp_transition_new (wpctl_init_transition_get_type (), ctl.core,
+      NULL, (GAsyncReadyCallback) on_init_done, &ctl);
+  wp_transition_set_data (transition, &ctl, NULL);
+  wp_transition_advance (transition);
+
+  /* the transition may have already failed */
   if (ctl.exit_code == 0)
     g_main_loop_run (ctl.loop);
 
