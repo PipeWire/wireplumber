@@ -2996,7 +2996,8 @@ wp_audio_stream_is_dont_remix (WpAudioStream * self)
  * no DSP ports yet, and only the monitor and control flags are taken from the
  * other stream. Otherwise, if the other stream has DSP ports with unpositioned
  * channels, such as a pro audio device, \a self uses stereo, which is linked to
- * the first 2 unpositioned channels.
+ * the first 2 unpositioned channels, or mono, linked to the first one only, if
+ * it is an input stream.
  *
  * \ingroup wpstream
  * \since 0.6.0
@@ -3030,18 +3031,21 @@ wp_audio_stream_configure_ports_for_peer (WpAudioStream * self,
 
   /* AUX channels cannot be remixed, as if stream.dont-remix was set */
   if (!wp_audio_stream_is_dont_remix (self) && !has_aux_channels (format)) {
-    gint rate = 0;
-    g_autoptr (WpSpaPod) stereo_format = NULL;
+    gint rate = 0, channels;
+    g_autoptr (WpSpaPod) aux_format = NULL;
 
     if (!is_unpositioned_format (peer->curr_format))
       return wp_audio_stream_configure_ports_with_stream (self, peer);
 
-    /* Use stereo, linked to the first 2 AUX channels of the peer */
+    /* Use stereo, linked to the first 2 AUX channels of the peer, or mono,
+     * linked to the first one only, when capturing */
+    channels = wp_stream_get_direction (WP_STREAM (self)) ==
+        WP_DIRECTION_INPUT ? 1 : 2;
     parse_format (format, NULL, NULL, NULL, &rate, NULL);
-    stereo_format = build_audio_format (self, SPA_AUDIO_FORMAT_F32P, 2, rate,
-        NULL);
-    wp_info_object (self, "using stereo to link with %p", peer);
-    return wp_audio_stream_configure_ports_internal (self, stereo_format,
+    aux_format = build_audio_format (self, SPA_AUDIO_FORMAT_F32P, channels,
+        rate, NULL);
+    wp_info_object (self, "using %d channels to link with %p", channels, peer);
+    return wp_audio_stream_configure_ports_internal (self, aux_format,
         SPA_PARAM_PORT_CONFIG_MODE_dsp, peer->curr_monitor, peer->curr_control);
   }
 

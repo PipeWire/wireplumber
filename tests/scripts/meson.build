@@ -514,3 +514,10 @@ test(
   args: ['script-tests', 'linking/aux-stream-positioned-target.lua'],
   env: common_env,
 )
+
+test(
+  'scripts/linking/unpositioned-source-capture',
+  script_tester,
+  args: ['script-tests', 'linking/unpositioned-source-capture.lua'],
+  env: common_env,
+)

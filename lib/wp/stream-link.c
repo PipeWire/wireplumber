@@ -1111,8 +1111,8 @@ wp_audio_stream_link_init (WpAudioStreamLink * self)
  *
  * The exceptions are another stream with AUX channels or stream.dont-remix,
  * which keeps its own channels, and a main stream with unpositioned DSP ports,
- * such as a pro audio device, for which the other stream uses stereo. See
- * wp_audio_stream_configure_ports_for_peer().
+ * such as a pro audio device, for which the other stream uses stereo, or mono
+ * when capturing. See wp_audio_stream_configure_ports_for_peer().
  *
  * A configuration request is asynchronous, so this runs again from
  * ports-configured until nothing is left to configure. This also waits for a

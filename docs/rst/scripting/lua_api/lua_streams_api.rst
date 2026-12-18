@@ -423,7 +423,8 @@ configurations the pair should agree on.
    unless this stream has AUX channels or ``stream.dont-remix`` set, in which
    case it keeps its own channels. Otherwise, if *peer* has unpositioned (AUX)
    DSP ports, the stream uses stereo, which is linked to the first 2
-   unpositioned channels of *peer*.
+   unpositioned channels of *peer*, or mono, linked to the first one only, if
+   it is an input stream.
 
    :param self: the stream
    :param peer: the stream to link with, with its ports configured
