@@ -243,9 +243,54 @@ struct port
 {
   guint32 node_id;
   guint32 port_id;
+  guint32 index;
   guint32 channel_id;
   gboolean visited;
 };
+
+static gint
+compare_ports_by_index (gconstpointer a, gconstpointer b)
+{
+  const struct port *pa = a, *pb = b;
+
+  return (pa->index > pb->index) - (pa->index < pb->index);
+}
+
+/* Ports sorted by index, so that ports scoring the same, such as the AUX ones,
+ * are paired in order */
+static GArray *
+collect_ports (WpIterator *it, guint32 node_id)
+{
+  GArray *ports = g_array_new (FALSE, TRUE, sizeof (struct port));
+  g_auto (GValue) item = G_VALUE_INIT;
+
+  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+    WpPort *p = g_value_get_object (&item);
+    g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (
+        WP_PIPEWIRE_OBJECT (p));
+    struct port port = { 0, };
+    const gchar *str;
+
+    port.node_id = node_id;
+    port.port_id = wp_proxy_get_bound_id (WP_PROXY (p));
+    str = wp_properties_get (props, PW_KEY_PORT_ID);
+    port.index = str ? (guint32) g_ascii_strtoull (str, NULL, 10) : G_MAXUINT32;
+
+    /* Find the audio channel ID */
+    str = wp_properties_get (props, PW_KEY_AUDIO_CHANNEL);
+    if (str) {
+      WpSpaIdValue idval = wp_spa_id_value_from_short_name (
+          "Spa:Enum:AudioChannel", str);
+      if (idval)
+        port.channel_id = wp_spa_id_value_number (idval);
+    }
+
+    g_array_append_val (ports, port);
+  }
+
+  g_array_sort (ports, compare_ports_by_index);
+  return ports;
+}
 
 static gboolean
 channel_is_aux (guint32 channel_id)
@@ -390,11 +435,7 @@ create_links (WpStreamLink *self, WpTransition * transition)
   g_autoptr (WpIterator) out_ports = NULL;
   g_autoptr (WpIterator) in_ports = NULL;
   g_autoptr (GArray) in_ports_arr = NULL;
-  g_auto (GValue) out_item = G_VALUE_INIT;
-  g_auto (GValue) in_item = G_VALUE_INIT;
-  struct port out_port = { 0, };
-  struct port *in_port;
-  gint i = 0;
+  g_autoptr (GArray) out_ports_arr = NULL;
   guint n_created = 0;
 
   priv = wp_stream_link_get_instance_private (self);
@@ -441,62 +482,22 @@ create_links (WpStreamLink *self, WpTransition * transition)
       wp_stream_new_ports_iterator (output_stream);
   in_ports = wp_stream_new_ports_iterator (input_stream);
 
-  /* Transfer the in ports to an array so we can mark them as already visited */
-  in_ports_arr = g_array_sized_new (FALSE, TRUE, sizeof (struct port), n_in_ports + 1);
-  g_array_set_size (in_ports_arr, n_in_ports + 1);
-  for (; wp_iterator_next (in_ports, &in_item); g_value_unset (&in_item)) {
-    WpPort *p = g_value_get_object (&in_item);
-    g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (
-        WP_PIPEWIRE_OBJECT (p));
-    guint32 channel_id = 0;
-    const gchar *channel;
-
-    /* Find the audio channel ID */
-    channel = wp_properties_get (props, PW_KEY_AUDIO_CHANNEL);
-    if (channel) {
-      WpSpaIdValue idval = wp_spa_id_value_from_short_name (
-          "Spa:Enum:AudioChannel", channel);
-      if (idval)
-        channel_id = wp_spa_id_value_number (idval);
-    }
-
-    in_port = &g_array_index (in_ports_arr, struct port, i++);
-    in_port->node_id = in_node_id;
-    in_port->port_id = wp_proxy_get_bound_id (WP_PROXY (p));
-    in_port->channel_id = channel_id;
-    in_port->visited = FALSE;
-  }
+  /* Transfer the ports to arrays so we can mark them as already visited */
+  in_ports_arr = collect_ports (in_ports, in_node_id);
+  out_ports_arr = collect_ports (out_ports, out_node_id);
 
   /* Now loop over the out ports and figure out where they should be linked */
   priv->n_pending_managed_links = 0;
-  for (; wp_iterator_next (out_ports, &out_item); g_value_unset (&out_item)) {
-    WpPort *p = g_value_get_object (&out_item);
-    g_autoptr (WpProperties) props = wp_pipewire_object_get_properties (
-        WP_PIPEWIRE_OBJECT (p));
+  for (guint i = 0; i < out_ports_arr->len; i++) {
+    struct port *out_port = &g_array_index (out_ports_arr, struct port, i);
     g_autoptr (WpProperties) link_props = NULL;
-    guint32 channel_id = 0;
-    const gchar *channel;
     gint best_score = 0;
     struct port *best_port = NULL;
     g_autoptr (WpLink) link = NULL;
 
-    /* Find the audio channel ID */
-    channel = wp_properties_get (props, PW_KEY_AUDIO_CHANNEL);
-    if (channel) {
-      WpSpaIdValue idval = wp_spa_id_value_from_short_name (
-          "Spa:Enum:AudioChannel", channel);
-      if (idval)
-        channel_id = wp_spa_id_value_number (idval);
-    }
-
-    out_port.node_id = out_node_id;
-    out_port.port_id = wp_proxy_get_bound_id (WP_PROXY (p));
-    out_port.channel_id = channel_id;
-    out_port.visited = FALSE;
-
-    for (guint j = 0; j < in_ports_arr->len - 1; j++) {
-      in_port = &g_array_index (in_ports_arr, struct port, j);
-      gint score = score_ports (&out_port, in_port);
+    for (guint j = 0; j < in_ports_arr->len; j++) {
+      struct port *in_port = &g_array_index (in_ports_arr, struct port, j);
+      gint score = score_ports (out_port, in_port);
       if (score > best_score) {
         best_score = score;
         best_port = in_port;
@@ -511,8 +512,8 @@ create_links (WpStreamLink *self, WpTransition * transition)
 
     /* Create the link properties */
     link_props = wp_properties_new_empty ();
-    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_NODE, "%u", out_port.node_id);
-    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_PORT, "%u", out_port.port_id);
+    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_NODE, "%u", out_port->node_id);
+    wp_properties_setf (link_props, PW_KEY_LINK_OUTPUT_PORT, "%u", out_port->port_id);
     wp_properties_setf (link_props, PW_KEY_LINK_INPUT_NODE, "%u", best_port->node_id);
     wp_properties_setf (link_props, PW_KEY_LINK_INPUT_PORT, "%u", best_port->port_id);
 
