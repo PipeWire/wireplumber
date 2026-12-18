@@ -292,11 +292,12 @@ collect_ports (WpIterator *it, guint32 node_id)
   return ports;
 }
 
+/* The first 2 AUX channels are used as FL and FR */
 static gboolean
-channel_is_aux (guint32 channel_id)
+is_aux_front_pair (guint32 a, guint32 b)
 {
-  return channel_id >= SPA_AUDIO_CHANNEL_START_Aux &&
-      channel_id <= SPA_AUDIO_CHANNEL_LAST_Aux;
+  return (a == SPA_AUDIO_CHANNEL_AUX0 && b == SPA_AUDIO_CHANNEL_FL) ||
+      (a == SPA_AUDIO_CHANNEL_AUX1 && b == SPA_AUDIO_CHANNEL_FR);
 }
 
 static inline int
@@ -319,8 +320,9 @@ score_ports (struct port *out, struct port *in)
       out->channel_id == SPA_AUDIO_CHANNEL_UNKNOWN ||
       out->channel_id == SPA_AUDIO_CHANNEL_MONO)
     score += 10;
-  else if (channel_is_aux (in->channel_id) != channel_is_aux (out->channel_id))
-    score += 7;
+  else if (is_aux_front_pair (out->channel_id, in->channel_id) ||
+      is_aux_front_pair (in->channel_id, out->channel_id))
+    score += 60;
   if (score > 0 && !in->visited)
     score += 5;
   if (score <= 10)

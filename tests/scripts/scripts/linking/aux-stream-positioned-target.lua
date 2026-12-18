@@ -1,13 +1,13 @@
--- Tests that a stream with AUX channels linked to a stereo target keeps its
--- AUX channels, and that the first 2 are linked to FL and FR.
+-- Tests that a stream with AUX channels linked to a positioned target keeps
+-- its AUX channels, and that only the first 2 are linked, to FL and FR.
 
 local tu = require ("test-utils")
 
 Script.async_activation = true
 
 tu.createDeviceNode ("default-device-node", "Audio/Sink", {
-  ["audio.channels"] = "2",
-  ["audio.position"] = "[ FL FR ]",
+  ["audio.channels"] = "6",
+  ["audio.position"] = "[ FL FR FC LFE RL RR ]",
 })
 
 local expected = {
