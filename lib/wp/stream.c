@@ -1329,41 +1329,31 @@ audio_stream_update_ports_state (WpAudioStream *self)
           WP_AUDIO_STREAM_PORTS_STATE_UNCONFIGURED);
 }
 
+/* Parses a raw audio format. Without positions, the format gets the
+ * UNPOSITIONED flag */
 static gboolean
-parse_format (WpSpaPod *format, guint32 *media_type, guint *fmt, gint *channels,
-    gint *rate, WpSpaPod **position)
+parse_audio_raw_format (WpSpaPod *format, struct spa_audio_info_raw *info)
 {
-  g_autoptr (WpSpaPodParser) parser = NULL;
-  guint32 t = 0, s = 0, f = 0;
-  gint c = 0, r = 0;
-  g_autoptr (WpSpaPod) p = NULL;
+  guint32 media_type = 0, media_subtype = 0;
+  struct spa_pod *position = NULL;
 
-  g_return_val_if_fail (format, FALSE);
-  parser = wp_spa_pod_parser_new_object (format, NULL);
-  g_return_val_if_fail (parser, FALSE);
-
-  /* Parse mandatory fields */
-  if (!wp_spa_pod_parser_get (parser, "mediaType", "I", &t, NULL) ||
-      !wp_spa_pod_parser_get (parser, "mediaSubtype", "I", &s, NULL) ||
-      !wp_spa_pod_parser_get (parser, "format", "I", &f, NULL) ||
-      !wp_spa_pod_parser_get (parser, "channels", "i", &c, NULL))
+  *info = SPA_AUDIO_INFO_RAW_INIT (.format = SPA_AUDIO_FORMAT_UNKNOWN);
+  if (spa_pod_parse_object (wp_spa_pod_get_spa_pod (format),
+      SPA_TYPE_OBJECT_Format, NULL,
+      SPA_FORMAT_mediaType, SPA_POD_Id (&media_type),
+      SPA_FORMAT_mediaSubtype, SPA_POD_Id (&media_subtype),
+      SPA_FORMAT_AUDIO_format, SPA_POD_Id (&info->format),
+      SPA_FORMAT_AUDIO_channels, SPA_POD_Int (&info->channels),
+      SPA_FORMAT_AUDIO_rate, SPA_POD_OPT_Int (&info->rate),
+      SPA_FORMAT_AUDIO_position, SPA_POD_OPT_Pod (&position)) < 0 ||
+      media_type != SPA_MEDIA_TYPE_audio) {
+    *info = SPA_AUDIO_INFO_RAW_INIT (.format = SPA_AUDIO_FORMAT_UNKNOWN);
     return FALSE;
+  }
 
-  /* Parse optional fields */
-  wp_spa_pod_parser_get (parser, "rate", "i", &r, NULL);
-  wp_spa_pod_parser_get (parser, "position", "P", &p, NULL);
-
-  if (media_type)
-    *media_type = t;
-  if (fmt)
-    *fmt = f;
-  if (channels)
-    *channels = c;
-  if (rate)
-    *rate = r;
-  if (position)
-    *position = p ? wp_spa_pod_ref (p) : NULL;
-
+  if (!position || !spa_pod_copy_array (position, SPA_TYPE_Id, info->position,
+      SPA_N_ELEMENTS (info->position)))
+    SPA_FLAG_SET (info->flags, SPA_AUDIO_FLAG_UNPOSITIONED);
   return TRUE;
 }
 
@@ -1402,78 +1392,36 @@ build_audio_raw_format (const struct spa_audio_info_raw *info)
   return wp_spa_pod_builder_end (builder);
 }
 
-static WpSpaPod *
-build_audio_mono_format (WpSpaPod *format)
+/* Gives the MONO or the FL and FR positions to a mono or stereo format that
+ * has none */
+static void
+set_default_positions (struct spa_audio_info_raw *info)
 {
-  struct spa_audio_info_raw raw_format = { 0, };
-  guint fmt = 0;
-  gint rate = 0;
+  if (!SPA_FLAG_IS_SET (info->flags, SPA_AUDIO_FLAG_UNPOSITIONED))
+    return;
 
-  if (!parse_format (format, NULL, &fmt, NULL, &rate, NULL))
-    return NULL;
-
-  raw_format.format = fmt;
-  raw_format.rate = rate;
-  raw_format.channels = 1;
-  raw_format.position [0] = SPA_AUDIO_CHANNEL_MONO;
-
-  return build_audio_raw_format (&raw_format);
+  if (info->channels == 1) {
+    info->position[0] = SPA_AUDIO_CHANNEL_MONO;
+    SPA_FLAG_CLEAR (info->flags, SPA_AUDIO_FLAG_UNPOSITIONED);
+  } else if (info->channels == 2) {
+    info->position[0] = SPA_AUDIO_CHANNEL_FL;
+    info->position[1] = SPA_AUDIO_CHANNEL_FR;
+    SPA_FLAG_CLEAR (info->flags, SPA_AUDIO_FLAG_UNPOSITIONED);
+  }
 }
 
 static WpSpaPod *
-build_audio_format (WpAudioStream * self, guint32 format, gint channels,
-    gint rate, WpSpaPod *pos)
+build_audio_mono_format (WpSpaPod *format)
 {
-  g_autoptr (WpSpaPod) position = pos;
-  g_autoptr (WpSpaPodBuilder) b = NULL;
+  struct spa_audio_info_raw info;
 
-  g_return_val_if_fail (channels > 0, NULL);
+  if (!parse_audio_raw_format (format, &info))
+    return NULL;
 
-  /* build the position array if not given */
-  if (!position) {
-    switch (channels) {
-    case 1: {
-      g_autoptr (WpSpaPodBuilder) pos_b = wp_spa_pod_builder_new_array ();
-      wp_spa_pod_builder_add_id (pos_b, SPA_AUDIO_CHANNEL_MONO);
-      position = wp_spa_pod_builder_end (pos_b);
-      break;
-    }
-    case 2: {
-      g_autoptr (WpSpaPodBuilder) pos_b = wp_spa_pod_builder_new_array ();
-      wp_spa_pod_builder_add_id (pos_b, SPA_AUDIO_CHANNEL_FL);
-      wp_spa_pod_builder_add_id (pos_b, SPA_AUDIO_CHANNEL_FR);
-      position = wp_spa_pod_builder_end (pos_b);
-      break;
-    }
-    default:
-      break;
-    }
-  }
-
-  /* Build the format */
-  b = wp_spa_pod_builder_new_object ("Spa:Pod:Object:Param:Format", "Format");
-  wp_spa_pod_builder_add_property (b, "mediaType");
-  wp_spa_pod_builder_add_id (b, SPA_MEDIA_TYPE_audio);
-  wp_spa_pod_builder_add_property (b, "mediaSubtype");
-  wp_spa_pod_builder_add_id (b, SPA_MEDIA_SUBTYPE_raw);
-  wp_spa_pod_builder_add_property (b, "format");
-  wp_spa_pod_builder_add_id (b, format);
-  wp_spa_pod_builder_add_property (b, "channels");
-  wp_spa_pod_builder_add_int (b, channels);
-
-  /* Add optional rate */
-  if (rate > 0) {
-    wp_spa_pod_builder_add_property (b, "rate");
-    wp_spa_pod_builder_add_int (b, rate);
-  }
-
-  /* Add optional position */
-  if (position) {
-    wp_spa_pod_builder_add_property (b, "position");
-    wp_spa_pod_builder_add_pod (b, position);
-  }
-
-  return wp_spa_pod_builder_end (b);
+  info.channels = 1;
+  info.flags = 0;
+  info.position[0] = SPA_AUDIO_CHANNEL_MONO;
+  return build_audio_raw_format (&info);
 }
 
 static gint
@@ -1493,59 +1441,56 @@ get_default_clock_rate (WpAudioStream * self)
   return rate_str ? atoi (rate_str) : 48000;
 }
 
-static WpSpaPod *
-ensure_audio_format_with_rate (WpAudioStream *self, WpSpaPod *format)
+/* Gives a format without rate the rate of a matching supported format, or the
+ * default clock rate. Older versions of pipewire, such as 1.4.0, require a
+ * rate when configuring the ports. */
+static void
+audio_stream_set_rate (WpAudioStream *self, struct spa_audio_info_raw *info)
 {
-  guint media_type = 0, fmt = 0;
-  gint channels = 0, rate = 0;
-  g_autoptr (WpSpaPod) position = NULL;
+  if (info->rate > 0)
+    return;
 
-  /* Just return format if it is not a RAW format, or has already valid rate */
-  if (!parse_format (format, &media_type, &fmt, &channels, &rate, &position) ||
-      media_type != SPA_MEDIA_TYPE_audio || rate > 0)
-    return wp_spa_pod_ref (format);
-
-  /* Otherwise use the rate from a matching supported RAW format */
   for (guint i = 0; i < self->supported_raw_formats->len; i++) {
-    WpSpaPod *sup_format = g_ptr_array_index (self->supported_raw_formats, i);
-    guint sup_fmt = 0;
-    gint sup_channels = 0, sup_rate = 0;
+    struct spa_audio_info_raw sup;
 
-    if (!parse_format (sup_format, NULL, &sup_fmt, &sup_channels, &sup_rate,
-        NULL))
-      continue;
-
-    if (sup_fmt == fmt && sup_channels == channels && sup_rate > 0)
-      return build_audio_format (self, fmt, channels, sup_rate,
-          g_steal_pointer (&position));
+    if (parse_audio_raw_format (
+            g_ptr_array_index (self->supported_raw_formats, i), &sup) &&
+        sup.format == info->format && sup.channels == info->channels &&
+        sup.rate > 0) {
+      info->rate = sup.rate;
+      return;
+    }
   }
 
-  /* Otherwise use default clock rate */
-  return build_audio_format (self, fmt, channels, get_default_clock_rate (self),
-      g_steal_pointer (&position));
+  info->rate = get_default_clock_rate (self);
 }
 
 static WpSpaPod *
-build_audio_dsp_format (WpAudioStream * self, WpSpaPod *dev_format)
+ensure_audio_format_with_rate (WpAudioStream *self, WpSpaPod *format)
 {
-  g_autoptr (WpSpaPod) position = NULL;
-  g_autoptr (WpSpaPod) format = NULL;
-  gint channels = 2;
-  gint rate = 0;
+  struct spa_audio_info_raw info;
 
-  /* parse device format */
-  if (dev_format && !parse_format (dev_format, NULL, NULL, &channels, &rate,
-      &position))
+  if (!parse_audio_raw_format (format, &info) || info.rate > 0)
+    return wp_spa_pod_ref (format);
+
+  set_default_positions (&info);
+  audio_stream_set_rate (self, &info);
+  return build_audio_raw_format (&info);
+}
+
+/* The F32P format of the DSP ports, with the channels of the given format */
+static WpSpaPod *
+build_audio_dsp_format (WpAudioStream * self, WpSpaPod *format)
+{
+  struct spa_audio_info_raw info;
+
+  if (!parse_audio_raw_format (format, &info))
     return NULL;
 
-  /* build F32P with same channels and position as device format */
-  format = build_audio_format (self, SPA_AUDIO_FORMAT_F32P, channels, rate,
-      g_steal_pointer (&position));
-
-  /* Ensure the format always has a rate, because this will be checked when
-   * configuring the ports. Also, older versions of pipewire (such as 1.4.0)
-   * require a rate when configuring the ports. */
-  return ensure_audio_format_with_rate (self, format);
+  info.format = SPA_AUDIO_FORMAT_F32P;
+  set_default_positions (&info);
+  audio_stream_set_rate (self, &info);
+  return build_audio_raw_format (&info);
 }
 
 static gboolean
@@ -2933,47 +2878,28 @@ wp_audio_stream_configure_ports_with_stream (WpAudioStream * self,
       stream->curr_mode, stream->curr_monitor, stream->curr_control);
 }
 
-/* Gets the number of channels and the positions of the format, if any */
-static guint32
-get_format_positions (WpSpaPod *format, struct spa_audio_info_raw *info)
-{
-  struct spa_pod *position = NULL;
-
-  if (spa_pod_parse_object (wp_spa_pod_get_spa_pod (format),
-      SPA_TYPE_OBJECT_Format, NULL,
-      SPA_FORMAT_AUDIO_channels, SPA_POD_OPT_Int (&info->channels),
-      SPA_FORMAT_AUDIO_position, SPA_POD_OPT_Pod (&position)) < 0 || !position)
-    return 0;
-
-  return SPA_MIN (info->channels, spa_pod_copy_array (position, SPA_TYPE_Id,
-      info->position, SPA_N_ELEMENTS (info->position)));
-}
-
 /* TRUE if any channel of the format is an AUX one */
 static gboolean
-has_aux_channels (WpSpaPod *format)
+has_aux_channels (const struct spa_audio_info_raw *info)
 {
-  struct spa_audio_info_raw info = { 0, };
-  guint32 n_pos = get_format_positions (format, &info);
-
-  for (guint32 i = 0; i < n_pos; i++) {
-    if (info.position[i] >= SPA_AUDIO_CHANNEL_START_Aux &&
-        info.position[i] <= SPA_AUDIO_CHANNEL_LAST_Aux)
+  for (guint32 i = 0; i < SPA_MIN (info->channels, SPA_AUDIO_MAX_CHANNELS); i++) {
+    if (info->position[i] >= SPA_AUDIO_CHANNEL_START_Aux &&
+        info->position[i] <= SPA_AUDIO_CHANNEL_LAST_Aux)
       return TRUE;
   }
 
   return FALSE;
 }
 
-/* TRUE if the channels of the format have no positions, or AUX ones, like the
- * channels of a pro audio device */
+/* TRUE if the format has positioned channels that are not AUX ones */
 static gboolean
-is_unpositioned_format (WpSpaPod *format)
+is_positioned_format (WpSpaPod *format)
 {
-  struct spa_audio_info_raw info = { 0, };
+  struct spa_audio_info_raw info;
 
-  return get_format_positions (format, &info) == 0 ||
-      has_aux_channels (format);
+  return parse_audio_raw_format (format, &info) &&
+      !SPA_FLAG_IS_SET (info.flags, SPA_AUDIO_FLAG_UNPOSITIONED) &&
+      !has_aux_channels (&info);
 }
 
 static gboolean
@@ -3010,6 +2936,7 @@ wp_audio_stream_configure_ports_for_peer (WpAudioStream * self,
     WpAudioStream *peer)
 {
   WpSpaPod *format;
+  struct spa_audio_info_raw info;
 
   g_return_val_if_fail (WP_IS_AUDIO_STREAM (self), FALSE);
   g_return_val_if_fail (WP_IS_AUDIO_STREAM (peer), FALSE);
@@ -3030,21 +2957,27 @@ wp_audio_stream_configure_ports_for_peer (WpAudioStream * self,
     return wp_audio_stream_configure_ports_with_stream (self, peer);
 
   /* AUX channels cannot be remixed, as if stream.dont-remix was set */
-  if (!wp_audio_stream_is_dont_remix (self) && !has_aux_channels (format)) {
-    gint rate = 0, channels;
+  parse_audio_raw_format (format, &info);
+  if (!wp_audio_stream_is_dont_remix (self) && !has_aux_channels (&info)) {
     g_autoptr (WpSpaPod) aux_format = NULL;
 
-    if (!is_unpositioned_format (peer->curr_format))
+    if (is_positioned_format (peer->curr_format))
       return wp_audio_stream_configure_ports_with_stream (self, peer);
 
     /* Use stereo, linked to the first 2 AUX channels of the peer, or mono,
      * linked to the first one only, when capturing */
-    channels = wp_stream_get_direction (WP_STREAM (self)) ==
-        WP_DIRECTION_INPUT ? 1 : 2;
-    parse_format (format, NULL, NULL, NULL, &rate, NULL);
-    aux_format = build_audio_format (self, SPA_AUDIO_FORMAT_F32P, channels,
-        rate, NULL);
-    wp_info_object (self, "using %d channels to link with %p", channels, peer);
+    info = SPA_AUDIO_INFO_RAW_INIT (
+        .format = SPA_AUDIO_FORMAT_F32P,
+        .rate = info.rate,
+        /* Capture streams use mono, so that an input on AUX0 is not mixed with
+         * whatever AUX1 carries, and get it upmixed to their own channels */
+        .channels = wp_stream_get_direction (WP_STREAM (self)) ==
+            WP_DIRECTION_INPUT ? 1 : 2,
+        .flags = SPA_AUDIO_FLAG_UNPOSITIONED);
+    set_default_positions (&info);
+    aux_format = build_audio_raw_format (&info);
+    wp_info_object (self, "using %u channels to link with %p", info.channels,
+        peer);
     return wp_audio_stream_configure_ports_internal (self, aux_format,
         SPA_PARAM_PORT_CONFIG_MODE_dsp, peer->curr_monitor, peer->curr_control);
   }
