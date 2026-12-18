@@ -493,3 +493,24 @@ test(
   args: ['script-tests', 'stream/configure-ports-stream-added.lua'],
   env: common_env,
 )
+
+test(
+  'scripts/linking/unpositioned-target-downmix',
+  script_tester,
+  args: ['script-tests', 'linking/unpositioned-target-downmix.lua'],
+  env: common_env,
+)
+
+test(
+  'scripts/linking/unpositioned-target-aux-stream',
+  script_tester,
+  args: ['script-tests', 'linking/unpositioned-target-aux-stream.lua'],
+  env: common_env,
+)
+
+test(
+  'scripts/linking/aux-stream-positioned-target',
+  script_tester,
+  args: ['script-tests', 'linking/aux-stream-positioned-target.lua'],
+  env: common_env,
+)

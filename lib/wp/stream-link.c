@@ -1107,10 +1107,10 @@ wp_audio_stream_link_init (WpAudioStreamLink * self)
  * its DSP ports come back unpositioned and create_links() pairs them with
  * whatever port of the main stream scores highest, including a control port.
  *
- * The exception is a main stream with unpositioned DSP ports, such as a pro
- * audio device, or another stream with stream.dont-remix: the other stream
- * keeps its own channels, see wp_audio_stream_configure_ports_for_peer(), and
- * create_links() pairs them with the AUX ones.
+ * The exceptions are another stream with AUX channels or stream.dont-remix,
+ * which keeps its own channels, and a main stream with unpositioned DSP ports,
+ * such as a pro audio device, for which the other stream uses stereo. See
+ * wp_audio_stream_configure_ports_for_peer().
  *
  * A configuration request is asynchronous, so this runs again from
  * ports-configured until nothing is left to configure. This also waits for a

@@ -420,8 +420,10 @@ configurations the pair should agree on.
 
    Configures the ports so that the stream can be linked with *peer*. This
    copies the configuration of *peer* like ``configure_ports_with_stream``,
-   unless *peer* has unpositioned (AUX) DSP ports or this stream has
-   ``stream.dont-remix`` set, in which case the stream keeps its own channels.
+   unless this stream has AUX channels or ``stream.dont-remix`` set, in which
+   case it keeps its own channels. Otherwise, if *peer* has unpositioned (AUX)
+   DSP ports, the stream uses stereo, which is linked to the first 2
+   unpositioned channels of *peer*.
 
    :param self: the stream
    :param peer: the stream to link with, with its ports configured

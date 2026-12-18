@@ -2933,36 +2933,47 @@ wp_audio_stream_configure_ports_with_stream (WpAudioStream * self,
       stream->curr_mode, stream->curr_monitor, stream->curr_control);
 }
 
-/* TRUE if the channels of the format have no positions, or AUX ones, like the
- * channels of a pro audio device */
-static gboolean
-is_unpositioned_format (WpSpaPod *format)
+/* Gets the number of channels and the positions of the format, if any */
+static guint32
+get_format_positions (WpSpaPod *format, struct spa_audio_info_raw *info)
 {
-  struct spa_audio_info_raw info = { 0, };
   struct spa_pod *position = NULL;
-  guint32 n_pos;
 
   if (spa_pod_parse_object (wp_spa_pod_get_spa_pod (format),
       SPA_TYPE_OBJECT_Format, NULL,
-      SPA_FORMAT_AUDIO_channels, SPA_POD_OPT_Int (&info.channels),
-      SPA_FORMAT_AUDIO_position, SPA_POD_OPT_Pod (&position)) < 0)
-    return FALSE;
+      SPA_FORMAT_AUDIO_channels, SPA_POD_OPT_Int (&info->channels),
+      SPA_FORMAT_AUDIO_position, SPA_POD_OPT_Pod (&position)) < 0 || !position)
+    return 0;
 
-  if (!position)
-    return TRUE;
+  return SPA_MIN (info->channels, spa_pod_copy_array (position, SPA_TYPE_Id,
+      info->position, SPA_N_ELEMENTS (info->position)));
+}
 
-  n_pos = spa_pod_copy_array (position, SPA_TYPE_Id, info.position,
-      SPA_N_ELEMENTS (info.position));
-  if (n_pos == 0)
-    return TRUE;
+/* TRUE if any channel of the format is an AUX one */
+static gboolean
+has_aux_channels (WpSpaPod *format)
+{
+  struct spa_audio_info_raw info = { 0, };
+  guint32 n_pos = get_format_positions (format, &info);
 
-  for (guint32 i = 0; i < SPA_MIN (n_pos, info.channels); i++) {
+  for (guint32 i = 0; i < n_pos; i++) {
     if (info.position[i] >= SPA_AUDIO_CHANNEL_START_Aux &&
         info.position[i] <= SPA_AUDIO_CHANNEL_LAST_Aux)
       return TRUE;
   }
 
   return FALSE;
+}
+
+/* TRUE if the channels of the format have no positions, or AUX ones, like the
+ * channels of a pro audio device */
+static gboolean
+is_unpositioned_format (WpSpaPod *format)
+{
+  struct spa_audio_info_raw info = { 0, };
+
+  return get_format_positions (format, &info) == 0 ||
+      has_aux_channels (format);
 }
 
 static gboolean
@@ -2979,13 +2990,13 @@ wp_audio_stream_is_dont_remix (WpAudioStream * self)
  * which must have its ports configured already.
  *
  * The ports take the same configuration as the other stream, like
- * wp_audio_stream_configure_ports_with_stream() does, unless the other stream
- * has DSP ports with unpositioned channels, such as a pro audio device, or
- * \a self has the "stream.dont-remix" property set. Remixing into AUX channels
- * puts the channels of \a self in no meaningful place, so in that case the DSP
- * ports of \a self keep the channels they have, or those of its own best
- * format if it has no DSP ports yet, and only the monitor and control flags are
- * taken from the other stream.
+ * wp_audio_stream_configure_ports_with_stream() does, unless \a self has AUX
+ * channels or the "stream.dont-remix" property set, in which case its DSP
+ * ports keep the channels they have, or those of its own best format if it has
+ * no DSP ports yet, and only the monitor and control flags are taken from the
+ * other stream. Otherwise, if the other stream has DSP ports with unpositioned
+ * channels, such as a pro audio device, \a self uses stereo, which is linked to
+ * the first 2 unpositioned channels.
  *
  * \ingroup wpstream
  * \since 0.6.0
@@ -3007,9 +3018,7 @@ wp_audio_stream_configure_ports_for_peer (WpAudioStream * self,
       WP_STREAM_FEATURE_ACTIVE, FALSE);
   g_return_val_if_fail (peer->curr_format, FALSE);
 
-  if (peer->curr_mode != SPA_PARAM_PORT_CONFIG_MODE_dsp ||
-      (!is_unpositioned_format (peer->curr_format) &&
-       !wp_audio_stream_is_dont_remix (self)))
+  if (peer->curr_mode != SPA_PARAM_PORT_CONFIG_MODE_dsp)
     return wp_audio_stream_configure_ports_with_stream (self, peer);
 
   if (self->curr_mode == SPA_PARAM_PORT_CONFIG_MODE_dsp && self->curr_format)
@@ -3018,6 +3027,23 @@ wp_audio_stream_configure_ports_for_peer (WpAudioStream * self,
     format = g_ptr_array_index (self->supported_raw_formats, 0);
   else
     return wp_audio_stream_configure_ports_with_stream (self, peer);
+
+  /* AUX channels cannot be remixed, as if stream.dont-remix was set */
+  if (!wp_audio_stream_is_dont_remix (self) && !has_aux_channels (format)) {
+    gint rate = 0;
+    g_autoptr (WpSpaPod) stereo_format = NULL;
+
+    if (!is_unpositioned_format (peer->curr_format))
+      return wp_audio_stream_configure_ports_with_stream (self, peer);
+
+    /* Use stereo, linked to the first 2 AUX channels of the peer */
+    parse_format (format, NULL, NULL, NULL, &rate, NULL);
+    stereo_format = build_audio_format (self, SPA_AUDIO_FORMAT_F32P, 2, rate,
+        NULL);
+    wp_info_object (self, "using stereo to link with %p", peer);
+    return wp_audio_stream_configure_ports_internal (self, stereo_format,
+        SPA_PARAM_PORT_CONFIG_MODE_dsp, peer->curr_monitor, peer->curr_control);
+  }
 
   wp_info_object (self, "keeping own channel layout to link with %p", peer);
   return wp_audio_stream_configure_ports_internal (self, format,

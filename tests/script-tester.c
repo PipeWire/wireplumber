@@ -184,6 +184,7 @@ wp_script_tester_create_stream (WpScriptTester *self, const gchar *stream_type,
   enum spa_video_format video_format = SPA_VIDEO_FORMAT_RGB;
   struct stream_entry *entry;
   const gchar *name;
+  g_autoptr (WpSpaJson) position = NULL;
   int direction;
 
   wp_info ("create stream_type(%s) with props(%p)", stream_type, stream_props);
@@ -209,6 +210,9 @@ wp_script_tester_create_stream (WpScriptTester *self, const gchar *stream_type,
     wp_properties_update (props, stream_props);
 
   name = wp_properties_get (props, PW_KEY_NODE_NAME);
+  if (wp_properties_get (props, "test.audio.position"))
+    position = wp_spa_json_new_from_string (
+        wp_properties_get (props, "test.audio.position"));
 
   if (video) {
     const gchar *format_name = wp_properties_get (props, "test.video.format");
@@ -237,13 +241,34 @@ wp_script_tester_create_stream (WpScriptTester *self, const gchar *stream_type,
               .size = SPA_RECTANGLE (DEFAULT_WIDTH, DEFAULT_HEIGHT),
               .framerate = SPA_FRACTION (DEFAULT_FRAMERATE, 1)));
   } else {
-    if (!encoded)
+    if (!encoded) {
+      struct spa_audio_info_raw info = SPA_AUDIO_INFO_RAW_INIT (
+          .format = SPA_AUDIO_FORMAT_F32,
+          .channels = DEFAULT_CHANNELS,
+          .rate = DEFAULT_RATE);
+
+      /* "test.audio.position", a JSON array like [ "FL", "FR", "FC" ],
+       * gives the stream that many positioned channels */
+      if (position) {
+        g_autoptr (WpIterator) it = NULL;
+        g_auto (GValue) item = G_VALUE_INIT;
+
+        g_assert_true (wp_spa_json_is_array (position));
+        it = wp_spa_json_new_iterator (position);
+        info.channels = 0;
+        for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+          WpSpaJson *j = g_value_get_boxed (&item);
+          g_autofree gchar *name = wp_spa_json_parse_string (j);
+          WpSpaIdValue idval = wp_spa_id_value_from_short_name (
+              "Spa:Enum:AudioChannel", name);
+          g_assert_nonnull (idval);
+          info.position [info.channels++] = wp_spa_id_value_number (idval);
+        }
+      }
+
       params [n_params++] = spa_format_audio_raw_build (&b,
-          SPA_PARAM_EnumFormat,
-          &SPA_AUDIO_INFO_RAW_INIT (
-              .format = SPA_AUDIO_FORMAT_F32,
-              .channels = DEFAULT_CHANNELS,
-              .rate = DEFAULT_RATE));
+          SPA_PARAM_EnumFormat, &info);
+    }
     if (encoded || dual)
       params [n_params++] = spa_format_audio_iec958_build (&b,
           SPA_PARAM_EnumFormat,
