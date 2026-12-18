@@ -35,9 +35,7 @@ struct _WpSettingsPlugin
 
   WpImplMetadata *impl_metadata;
   WpImplMetadata *schema_impl_metadata;
-  WpImplMetadata *persistent_impl_metadata;
-  WpState *state;
-  WpProperties *persistent_settings;
+  WpStateMetadata *persistent_metadata;
 };
 
 enum {
@@ -50,8 +48,6 @@ G_DECLARE_FINAL_TYPE (WpSettingsPlugin, wp_settings_plugin,
                       WP, SETTINGS_PLUGIN, WpPlugin)
 G_DEFINE_TYPE (WpSettingsPlugin, wp_settings_plugin, WP_TYPE_PLUGIN)
 
-#define NAME "sm-settings"
-
 static void
 wp_settings_plugin_init (WpSettingsPlugin * self)
 {
@@ -59,31 +55,14 @@ wp_settings_plugin_init (WpSettingsPlugin * self)
 
 static void
 on_persistent_metadata_changed (WpImplMetadata *m, guint32 subject,
-   const gchar *key, const gchar *type, const gchar *value, gpointer d)
+    const gchar *key, const gchar *type, const gchar *value, gpointer d)
 {
   WpSettingsPlugin *self = WP_SETTINGS_PLUGIN (d);
-  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
-
-  /* Update persistent settings with new value. If key is null it means all
-   * settings need to be removed */
-  if (key) {
-    wp_properties_set (self->persistent_settings, key, value);
-    if (value)
-      wp_info_object (self, "persistent setting updated: %s = %s", key, value);
-    else
-      wp_info_object (self, "persistent setting removed: %s", key);
-  } else {
-    g_clear_pointer (&self->persistent_settings, wp_properties_unref);
-    self->persistent_settings = wp_properties_new_empty ();
-    wp_info_object (self, "all persistent settings removed");
-  }
-
-  /* Save changes */
-  wp_state_save_after_timeout (self->state, core, self->persistent_settings);
 
   /* Also update current settings with new value */
-  if (value)
-    wp_impl_metadata_set (self->impl_metadata, 0, key, type, value);
+  if (subject == 0 && value)
+    wp_impl_metadata_set (self->impl_metadata, 0, key, "Spa:String:JSON",
+        value);
 }
 
 WpProperties *
@@ -163,7 +142,14 @@ on_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
   }
 
   /* Update the configuration properties with persistent settings */
-  wp_properties_update (config_settings, self->persistent_settings);
+  it = wp_impl_metadata_new_iterator (
+      wp_state_metadata_get_metadata (self->persistent_metadata), 0);
+  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+    WpMetadataItem *mi = g_value_get_boxed (&item);
+    wp_properties_set (config_settings, wp_metadata_item_get_key (mi),
+        wp_metadata_item_get_value (mi));
+  }
+  g_clear_pointer (&it, wp_iterator_unref);
 
   /* Populate settings metadata from schema using values from configuration if
    * they are present, otherwise use default values */
@@ -208,15 +194,13 @@ on_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
 }
 
 static void
-on_persistent_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
+on_persistent_metadata_activated (WpStateMetadata * m, GAsyncResult * res,
     gpointer user_data)
 {
   WpTransition *transition = WP_TRANSITION (user_data);
   WpSettingsPlugin *self = wp_transition_get_source_object (transition);
   g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
   g_autoptr (GError) error = NULL;
-  g_autoptr (WpIterator) it = NULL;
-  g_auto (GValue) item = G_VALUE_INIT;
 
   if (!wp_object_activate_finish (WP_OBJECT (m), res, &error)) {
     g_prefix_error (&error, "Failed to activate \"%s\": "
@@ -225,25 +209,8 @@ on_persistent_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
     return;
   }
 
-  /* Load the persistent settings */
-  self->state = wp_state_new (NAME);
-  self->persistent_settings = wp_state_load (self->state);
-
-  /* Set persistent settings in persistent metadata */
-  for (it = wp_properties_new_iterator (self->persistent_settings);
-      wp_iterator_next (it, &item);
-      g_value_unset (&item)) {
-    WpPropertiesItem *pi = g_value_get_boxed (&item);
-    const gchar *key = wp_properties_item_get_key (pi);
-    const gchar *value = wp_properties_item_get_value (pi);
-
-    wp_debug_object (self, "adding persistent setting to %s metadata: %s = %s",
-        self->metadata_persistent_name, key, value);
-    wp_impl_metadata_set (m, 0, key, "Spa:String:JSON", value);
-  }
-
   /* monitor changes in persistent metadata */
-  g_signal_connect_object (m, "changed",
+  g_signal_connect_object (wp_state_metadata_get_metadata (m), "changed",
       G_CALLBACK (on_persistent_metadata_changed), self, 0);
 
   /* create metadata object */
@@ -313,9 +280,9 @@ on_schema_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
   }
 
   /* create persistent metadata object */
-  self->persistent_impl_metadata = wp_impl_metadata_new_full (core,
-      self->metadata_persistent_name, NULL);
-  wp_object_activate (WP_OBJECT (self->persistent_impl_metadata),
+  self->persistent_metadata = wp_state_metadata_new (core,
+      self->metadata_persistent_name);
+  wp_object_activate (WP_OBJECT (self->persistent_metadata),
       WP_OBJECT_FEATURES_ALL,
       NULL,
       (GAsyncReadyCallback)on_persistent_metadata_activated,
@@ -345,9 +312,7 @@ wp_settings_plugin_disable (WpPlugin * plugin)
 
   g_clear_object (&self->impl_metadata);
   g_clear_object (&self->schema_impl_metadata);
-  g_clear_object (&self->persistent_impl_metadata);
-  g_clear_pointer (&self->persistent_settings, wp_properties_unref);
-  g_clear_object (&self->state);
+  g_clear_object (&self->persistent_metadata);
 
   g_clear_pointer (&self->metadata_name, g_free);
   g_clear_pointer (&self->metadata_schema_name, g_free);

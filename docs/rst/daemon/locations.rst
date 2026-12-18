@@ -246,7 +246,7 @@ can additionally be switched off at runtime with a setting:
   :feature: ``hooks.device.routes.state``
   :settings: ``device.restore-routes``
 
-``sm-settings``
+``persistent-sm-settings``
   Settings that were changed at runtime and saved with
   ``wpctl settings --save``. These override the values from the configuration
   file; see :ref:`config_configuration_option_types`.
@@ -310,8 +310,8 @@ This makes sense on embedded systems, which should always boot into a known
 default state instead of remembering the changes that were made in the previous
 boot. Note, however, that this mixin does not cover the two remaining state
 files: ``bluetooth-autoswitch`` is controlled only by the
-``bluetooth.use-persistent-storage`` setting, and ``sm-settings`` is written
-whenever a setting is explicitly saved.
+``bluetooth.use-persistent-storage`` setting, and ``persistent-sm-settings`` is
+written whenever a setting is explicitly saved.
 
 A **setting**, on the other hand, is a runtime switch. The scripts subscribe to
 their settings and register or unregister their hooks on the fly, so state
