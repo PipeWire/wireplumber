@@ -1211,7 +1211,7 @@ wp_stream_set_props_param_array (WpStream * self, guint n_props,
   }
 
   return wp_pipewire_object_set_param (WP_PIPEWIRE_OBJECT (node), "Props", 0,
-      wp_spa_pod_builder_end (b));
+      wp_spa_pod_builder_end (b)) >= 0;
 }
 
 
@@ -2615,7 +2615,7 @@ wp_audio_stream_configure_ports_internal (WpAudioStream * self,
 
   /* Set port config. The server may still reject the request; that is
    * reported later, on the node's "error" signal */
-  seq = wp_pipewire_object_set_param_seq (WP_PIPEWIRE_OBJECT (node),
+  seq = wp_pipewire_object_set_param (WP_PIPEWIRE_OBJECT (node),
       "PortConfig", 0, g_steal_pointer (&param));
   if (seq < 0) {
     g_autofree gchar *msg = g_strdup_printf (

@@ -526,7 +526,7 @@ set_prop (WpAudioMixer * self, WpAudioStream * stream, struct stream_info *info,
           "device", "i", info->route_device,
           "props", "P", props,
           "save", "b", true,
-          NULL));
+          NULL)) >= 0;
 }
 
 /*!

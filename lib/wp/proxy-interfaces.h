@@ -34,7 +34,7 @@ struct _WpPipewireObjectInterface
 
   GVariant * (*get_param_info) (WpPipewireObject * self);
 
-  void (*enum_params) (WpPipewireObject * self, const gchar * id,
+  gint (*enum_params) (WpPipewireObject * self, const gchar * id,
       WpSpaPod * filter, GCancellable * cancellable,
       GAsyncReadyCallback callback, gpointer user_data);
 
@@ -69,7 +69,7 @@ WP_API
 GVariant * wp_pipewire_object_get_param_info (WpPipewireObject * self);
 
 WP_API
-void wp_pipewire_object_enum_params (WpPipewireObject * self, const gchar * id,
+gint wp_pipewire_object_enum_params (WpPipewireObject * self, const gchar * id,
     WpSpaPod *filter, GCancellable * cancellable,
     GAsyncReadyCallback callback, gpointer user_data);
 
@@ -82,11 +82,7 @@ WpIterator * wp_pipewire_object_enum_params_sync (WpPipewireObject * self,
     const gchar * id, WpSpaPod * filter);
 
 WP_API
-gboolean wp_pipewire_object_set_param (WpPipewireObject * self,
-    const gchar * id, guint32 flags, WpSpaPod * param);
-
-WP_API
-gint wp_pipewire_object_set_param_seq (WpPipewireObject * self,
+gint wp_pipewire_object_set_param (WpPipewireObject * self,
     const gchar * id, guint32 flags, WpSpaPod * param);
 
 

@@ -156,7 +156,7 @@ enum_params_error (WpProxy * proxy, int seq, int res, const gchar *msg,
   }
 }
 
-static void
+static gint
 wp_pw_object_mixin_enum_params_unchecked (gpointer obj,
     guint32 id, WpSpaPod *filter, GCancellable * cancellable,
     GAsyncReadyCallback callback, gpointer user_data)
@@ -167,7 +167,8 @@ wp_pw_object_mixin_enum_params_unchecked (gpointer obj,
   gint seq = 0;
   GPtrArray *params = NULL;
 
-  g_return_if_fail (iface->enum_params_sync || iface->enum_params);
+  g_return_val_if_fail (iface->enum_params_sync || iface->enum_params,
+      -ENOTSUP);
 
   if (iface->enum_params_sync) {
     params = iface->enum_params_sync (obj, id, 0, -1, filter);
@@ -180,7 +181,7 @@ wp_pw_object_mixin_enum_params_unchecked (gpointer obj,
       g_task_report_new_error (obj, callback, user_data, NULL,
           WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
           "enum_params failed: %s", spa_strerror (seq));
-      return;
+      return seq;
     }
   }
 
@@ -219,9 +220,11 @@ wp_pw_object_mixin_enum_params_unchecked (gpointer obj,
         cancellable, (GAsyncReadyCallback) enum_params_done,
         g_object_ref (task));
   }
+
+  return SPA_RESULT_ASYNC_SEQ (seq);
 }
 
-static void
+static gint
 wp_pw_object_mixin_enum_params (WpPipewireObject * obj, const gchar * id,
     WpSpaPod *filter, GCancellable * cancellable,
     GAsyncReadyCallback callback, gpointer user_data)
@@ -233,17 +236,17 @@ wp_pw_object_mixin_enum_params (WpPipewireObject * obj, const gchar * id,
     g_task_report_new_error (obj, callback, user_data, NULL,
         WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVARIANT,
         "enum_params is not supported on this object");
-    return;
+    return -ENOTSUP;
   }
 
   /* translate the id */
   param_id = wp_spa_id_value_from_short_name ("Spa:Enum:ParamId", id);
   if (!param_id) {
     wp_critical_object (obj, "invalid param id: %s", id);
-    return;
+    return -EINVAL;
   }
 
-  wp_pw_object_mixin_enum_params_unchecked (obj,
+  return wp_pw_object_mixin_enum_params_unchecked (obj,
       wp_spa_id_value_number (param_id), filter,
       cancellable, callback, user_data);
 }

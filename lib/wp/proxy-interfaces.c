@@ -218,16 +218,18 @@ wp_pipewire_object_get_param_info (WpPipewireObject * self)
  * \param cancellable (nullable): a cancellable for the async operation
  * \param callback (scope async)(closure user_data): a callback to call with the result
  * \param user_data data to pass to \a callback
+ * \returns the sequence number of the request (>= 0), or a negative errno
  */
-void
+gint
 wp_pipewire_object_enum_params (WpPipewireObject * self, const gchar * id,
     WpSpaPod *filter, GCancellable * cancellable,
     GAsyncReadyCallback callback, gpointer user_data)
 {
-  g_return_if_fail (WP_IS_PIPEWIRE_OBJECT (self));
-  g_return_if_fail (WP_PIPEWIRE_OBJECT_GET_IFACE (self)->enum_params);
+  g_return_val_if_fail (WP_IS_PIPEWIRE_OBJECT (self), -EINVAL);
+  g_return_val_if_fail (WP_PIPEWIRE_OBJECT_GET_IFACE (self)->enum_params,
+      -ENOTSUP);
 
-  WP_PIPEWIRE_OBJECT_GET_IFACE (self)->enum_params (self, id, filter,
+  return WP_PIPEWIRE_OBJECT_GET_IFACE (self)->enum_params (self, id, filter,
       cancellable, callback, user_data);
 }
 
@@ -291,36 +293,12 @@ wp_pipewire_object_enum_params_sync (WpPipewireObject * self,
 /*!
  * \brief Sets a parameter on the object.
  *
- * Note that a successful return only means that the request was handed to
- * PipeWire. For remote objects the request is asynchronous and the server may
- * still reject it; see wp_pipewire_object_set_param_seq() for how to observe
- * such a rejection.
- *
- * \ingroup wppipewireobject
- * \param self the pipewire object
- * \param id the parameter id to set
- * \param flags optional flags or 0
- * \param param (transfer full): the parameter to set
- * \returns TRUE on success, FALSE if setting the param failed
- */
-gboolean
-wp_pipewire_object_set_param (WpPipewireObject * self, const gchar * id,
-    guint32 flags, WpSpaPod * param)
-{
-  return wp_pipewire_object_set_param_seq (self, id, flags, param) >= 0;
-}
-
-/*!
- * \brief Sets a parameter on the object, returning the sequence number of the
- * request.
- *
  * For a remote object, the server reports a rejected request by emitting
  * WpProxy's "error" signal with the sequence number that this method returned,
  * which is the only way to observe such a rejection. For a local object the
  * request is handled synchronously and a rejection is reported here.
  *
  * \ingroup wppipewireobject
- * \since 0.6.0
  * \param self the pipewire object
  * \param id the parameter id to set
  * \param flags optional flags or 0
@@ -328,7 +306,7 @@ wp_pipewire_object_set_param (WpPipewireObject * self, const gchar * id,
  * \returns the sequence number of the request (>= 0), or a negative errno
  */
 gint
-wp_pipewire_object_set_param_seq (WpPipewireObject * self, const gchar * id,
+wp_pipewire_object_set_param (WpPipewireObject * self, const gchar * id,
     guint32 flags, WpSpaPod * param)
 {
   gint res;

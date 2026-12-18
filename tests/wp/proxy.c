@@ -463,7 +463,7 @@ test_set_param_error (TestFixture *f, gconstpointer data)
 
   /* the adapter rejects the "none" port config mode; the request is sent
    * regardless and the rejection only arrives later, on the "error" signal */
-  seq = wp_pipewire_object_set_param_seq (WP_PIPEWIRE_OBJECT (node),
+  seq = wp_pipewire_object_set_param (WP_PIPEWIRE_OBJECT (node),
       "PortConfig", 0, wp_spa_pod_new_object (
           "Spa:Pod:Object:Param:PortConfig", "PortConfig",
           "direction", "I", WP_DIRECTION_OUTPUT,
