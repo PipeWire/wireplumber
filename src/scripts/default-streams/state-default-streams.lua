@@ -14,9 +14,11 @@ log = Log.open_topic ("s-default-streams")
 
 stream_utils = require ("stream-utils")
 
--- the state storage
-state = State ("default-streams")
-state_table = state:load ()
+-- finish activation once the state is loaded
+Script.async_activation = true
+
+-- the state meta storage
+state_meta = StateMetadata ("default-streams")
 
 find_stored_default_stream_hook = SimpleEventHook {
   name = "default-streams/find-stored-default-stream",
@@ -145,19 +147,26 @@ metadata_added_hook = SimpleEventHook {
     },
   },
   execute = function (event)
-    local types = { "audio.sink", "audio.source", "video.source" }
-    local source = event:get_source ()
-    local om = source:call ("get-object-manager", "metadata")
-    local metadata = om:lookup { Constraint { "metadata.name", "=", "default" } }
-
-    for _, t in ipairs (types) do
-      local v = state_table ["default.configured." .. t]
-      if v then
-        metadata:set (0, "default.configured." .. t, "Spa:String:JSON", v)
-      end
-    end
+    restoreConfigured (event:get_source ())
   end
 }
+
+-- Set the stored configured streams in the default metadata
+function restoreConfigured (source)
+  local types = { "audio.sink", "audio.source", "video.source" }
+  local om = source:call ("get-object-manager", "metadata")
+  local metadata = om:lookup { Constraint { "metadata.name", "=", "default" } }
+  if not metadata then
+    return
+  end
+
+  for _, t in ipairs (types) do
+    local v = state_meta:get ("default.configured." .. t)
+    if v then
+      metadata:set (0, "default.configured." .. t, "Spa:String:JSON", v)
+    end
+  end
+end
 
 -- Collect all the previously configured streams from the state file, as
 -- tables with the node name as "name" and the port group as "stream"
@@ -168,7 +177,7 @@ function collectStored (def_stream_type)
 
   local index = 0
   repeat
-    local v = state_table [key]
+    local v = state_meta:get (key)
     if v then
       local parsed = Json.Raw (v):parse ()
       table.insert (stored, { ["name"] = parsed ["name"],
@@ -189,20 +198,20 @@ function updateStored (def_stream_type, stored)
 
   local index = 0
   for _, v in ipairs (stored) do
-    state_table [key] = Json.Object (v):to_string ()
+    state_meta:set (key, Json.Object (v):to_string ())
     key = key_base .. "." .. tostring (index)
     index = index + 1
   end
 
   -- erase the rest, if any
   repeat
-    local v = state_table [key]
-    state_table [key] = nil
+    local v = state_meta:get (key)
+    if v then
+      state_meta:set (key, nil)
+    end
     key = key_base .. "." .. tostring (index)
     index = index + 1
   until v == nil
-
-  state:save_after_timeout (state_table)
 end
 
 function toggleState (enable)
@@ -217,7 +226,7 @@ function toggleState (enable)
   end
 end
 
-SimpleEventHook {
+toggle_state_on_setting_changed_hook = SimpleEventHook {
   name = "default-streams/toggle-state-on-setting-changed",
   interests = {
     EventInterest {
@@ -228,6 +237,23 @@ SimpleEventHook {
   execute = function (event)
     toggleState (Settings.get_boolean ("stream.restore-default-targets"))
   end
-}:register ()
+}
 
-toggleState (Settings.get_boolean ("stream.restore-default-targets"))
+state_meta:activate (Features.ALL, function (_, e)
+  if e then
+    Script:finish_activation_with_error (
+        "failed to activate the state metadata: " .. tostring (e))
+    return
+  end
+
+  toggle_state_on_setting_changed_hook:register ()
+  toggleState (Settings.get_boolean ("stream.restore-default-targets"))
+
+  -- the default metadata may have been added before the hooks were registered
+  local source = Plugin.find ("standard-event-source")
+  if source and Settings.get_boolean ("stream.restore-default-targets") then
+    restoreConfigured (source)
+  end
+
+  Script:finish_activation ()
+end)
