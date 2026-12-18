@@ -98,6 +98,20 @@ PipeWire Object
 Lua objects that bind a :ref:`WpPipewireObject <pipewire_object_api>`
 contain the following methods:
 
+.. function:: PipewireObject.enum_params(self, param_name, callback)
+
+   Binds :c:func:`wp_pipewire_object_enum_params`
+
+   :param self: the proxy
+   :param string param_name: the PipeWire param name to enumerate,
+                             ex "Props", "Route"
+   :param function callback: a function to be called with the result; it takes
+      an :ref:`Iterator <lua_iterator_api>` of Spa Pod objects, and a GError
+      (see :func:`Object.activate`) if something went wrong
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred before returning from this function
+   :rtype: integer
+
 .. function:: PipewireObject.iterate_params(self, param_name)
 
    Binds :c:func:`wp_pipewire_object_enum_params_sync`
@@ -115,6 +129,9 @@ contain the following methods:
    :param self: the proxy
    :param string param_name: The PipeWire param name to set, ex "Props", "Route"
    :param Pod pod: A Spa Pod object containing the new params
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 Global Proxy
 ............

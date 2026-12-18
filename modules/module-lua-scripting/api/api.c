@@ -2675,9 +2675,9 @@ pipewire_object_enum_params (lua_State *L)
   const gchar *id = luaL_checkstring (L, 2);
   GClosure * closure = wplua_checkclosure (L, 3);
   g_closure_sink (g_closure_ref (closure));
-  wp_pipewire_object_enum_params (pwobj, id, NULL, NULL,
-      (GAsyncReadyCallback) on_enum_params_done, closure);
-  return 0;
+  lua_pushinteger (L, wp_pipewire_object_enum_params (pwobj, id, NULL, NULL,
+      (GAsyncReadyCallback) on_enum_params_done, closure));
+  return 1;
 }
 
 static int
@@ -2698,8 +2698,9 @@ pipewire_object_set_param (lua_State *L)
   WpPipewireObject *pwobj = wplua_checkobject (L, 1, WP_TYPE_PIPEWIRE_OBJECT);
   const gchar *id = luaL_checkstring (L, 2);
   WpSpaPod *pod = wplua_checkboxed (L, 3, WP_TYPE_SPA_POD);
-  wp_pipewire_object_set_param (pwobj, id, 0, wp_spa_pod_ref (pod));
-  return 0;
+  lua_pushinteger (L, wp_pipewire_object_set_param (pwobj, id, 0,
+      wp_spa_pod_ref (pod)));
+  return 1;
 }
 
 static int
