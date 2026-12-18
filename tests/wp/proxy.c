@@ -127,6 +127,13 @@ test_node_enum_params_done (WpPipewireObject *node, GAsyncResult *res,
 }
 
 static void
+test_node_enum_params_not_called (WpPipewireObject *node, GAsyncResult *res,
+    TestFixture *f)
+{
+  g_assert_not_reached ();
+}
+
+static void
 test_node (TestFixture *f, gconstpointer data)
 {
   g_autoptr (WpPipewireObject) proxy = NULL;
@@ -206,6 +213,23 @@ test_node (TestFixture *f, gconstpointer data)
   wp_pipewire_object_enum_params (proxy, "PropInfo", NULL, NULL,
       (GAsyncReadyCallback) test_node_enum_params_done, f);
   g_main_loop_run (f->base.loop);
+
+  /* enum params with closures; an invalidated closure is not invoked, and
+   * requests complete in order */
+  {
+    GClosure *closure = g_cclosure_new (
+        G_CALLBACK (test_node_enum_params_not_called), f, NULL);
+    g_closure_ref (closure);
+    g_assert_cmpint (wp_pipewire_object_enum_params_closure (proxy,
+            "PropInfo", NULL, NULL, closure), >=, 0);
+    g_closure_invalidate (closure);
+    g_closure_unref (closure);
+
+    g_assert_cmpint (wp_pipewire_object_enum_params_closure (proxy,
+            "PropInfo", NULL, NULL, g_cclosure_new (
+                G_CALLBACK (test_node_enum_params_done), f, NULL)), >=, 0);
+    g_main_loop_run (f->base.loop);
+  }
 }
 
 static void

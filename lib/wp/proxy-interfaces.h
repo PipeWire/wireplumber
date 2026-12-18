@@ -74,6 +74,11 @@ gint wp_pipewire_object_enum_params (WpPipewireObject * self, const gchar * id,
     GAsyncReadyCallback callback, gpointer user_data);
 
 WP_API
+gint wp_pipewire_object_enum_params_closure (WpPipewireObject * self,
+    const gchar * id, WpSpaPod *filter, GCancellable * cancellable,
+    GClosure * closure);
+
+WP_API
 WpIterator * wp_pipewire_object_enum_params_finish (WpPipewireObject * self,
     GAsyncResult * res, GError ** error);
 

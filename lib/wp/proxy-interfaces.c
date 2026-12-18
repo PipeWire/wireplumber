@@ -233,6 +233,52 @@ wp_pipewire_object_enum_params (WpPipewireObject * self, const gchar * id,
       cancellable, callback, user_data);
 }
 
+static void
+invoke_closure (GObject * obj, GAsyncResult * res, gpointer data)
+{
+  GClosure *closure = data;
+  GValue values[2] = { G_VALUE_INIT, G_VALUE_INIT };
+  g_value_init (&values[0], G_TYPE_OBJECT);
+  g_value_init (&values[1], G_TYPE_OBJECT);
+  g_value_set_object (&values[0], obj);
+  g_value_set_object (&values[1], res);
+  g_closure_invoke (closure, NULL, 2, values, NULL);
+  g_value_unset (&values[0]);
+  g_value_unset (&values[1]);
+  g_closure_unref (closure);
+}
+
+/*!
+ * \brief Closure version of wp_pipewire_object_enum_params()
+ *
+ * An invalidated \a closure is not invoked, so the request can be ignored by
+ * invalidating it.
+ *
+ * \ingroup wppipewireobject
+ * \since 0.6.0
+ * \param self the pipewire object
+ * \param id (nullable): the parameter id to enumerate or NULL for all parameters
+ * \param filter (nullable): a param filter or NULL
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): the closure to invoke with the result
+ * \returns the sequence number of the request (>= 0), or a negative errno
+ */
+gint
+wp_pipewire_object_enum_params_closure (WpPipewireObject * self,
+    const gchar * id, WpSpaPod *filter, GCancellable * cancellable,
+    GClosure * closure)
+{
+  g_return_val_if_fail (closure, -EINVAL);
+
+  closure = g_closure_ref (closure);
+  g_closure_sink (closure);
+  if (G_CLOSURE_NEEDS_MARSHAL (closure))
+    g_closure_set_marshal (closure, g_cclosure_marshal_VOID__OBJECT);
+
+  return wp_pipewire_object_enum_params (self, id, filter, cancellable,
+      invoke_closure, closure);
+}
+
 /*!
  * \brief Finishes an asynchronous parameter enumeration operation.
  *
