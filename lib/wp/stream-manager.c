@@ -57,7 +57,7 @@ struct _WpStreamManager
   WpPlugin parent;
 
   WpObjectManager *nodes_om;
-  guint pending_enum_port_config;
+  GHashTable *enum_port_config_closures; /* WpNode* -> GClosure* */
   guint pending_streams;
   GHashTable *node_streams;
 };
@@ -65,8 +65,17 @@ struct _WpStreamManager
 G_DEFINE_TYPE (WpStreamManager, wp_stream_manager, WP_TYPE_PLUGIN)
 
 static void
+invalidate_closure (GClosure * closure)
+{
+  g_closure_invalidate (closure);
+  g_closure_unref (closure);
+}
+
+static void
 wp_stream_manager_init (WpStreamManager * self)
 {
+  self->enum_port_config_closures = g_hash_table_new_full (g_direct_hash,
+      g_direct_equal, NULL, (GDestroyNotify) invalidate_closure);
   self->node_streams = g_hash_table_new_full (g_direct_hash,
       g_direct_equal, NULL, (GDestroyNotify)g_ptr_array_unref);
 }
@@ -208,7 +217,8 @@ remove_all_node_streams (WpStreamManager * self, WpNode *node)
 static void
 check_activation_done (WpStreamManager * self, const gchar * reason)
 {
-  if (self->pending_enum_port_config == 0 && self->pending_streams == 0) {
+  if (g_hash_table_size (self->enum_port_config_closures) == 0 &&
+      self->pending_streams == 0) {
     wp_info_object (self, "finishing activation %s...", reason);
     wp_object_update_features (WP_OBJECT (self),
         WP_PLUGIN_FEATURE_ENABLED, 0);
@@ -330,19 +340,20 @@ on_node_enum_port_config_done (WpPipewireObject *po, GAsyncResult *res,
   g_autoptr (GHashTable) seen = g_hash_table_new_full (g_str_hash,
       g_str_equal, g_free, NULL);
 
-  self->pending_enum_port_config--;
+  g_hash_table_remove (self->enum_port_config_closures, node);
+
+  it = wp_pipewire_object_enum_params_finish (po, res, &err);
+
+  if (!it) {
+    wp_warning_object (self, "failed to enum EnumPortConfig on node "
+        WP_OBJECT_FORMAT ": %s", WP_OBJECT_ARGS (node), err->message);
+    check_activation_done (self, "after enum error");
+    return;
+  }
 
   /* Get properties and bound-id */
   props = wp_pipewire_object_get_properties (WP_PIPEWIRE_OBJECT (node));
   bound_id = wp_proxy_get_bound_id (WP_PROXY (node));
-
-  it = wp_pipewire_object_enum_params_finish (po, res, &err);
-  if (!it) {
-    wp_warning_object (self, "failed to enum EnumPortConfig on node %u: %s",
-        bound_id, err->message);
-    check_activation_done (self, "after enum error");
-    return;
-  }
 
   /* Remove old streams */
   remove_all_node_streams (self, node);
@@ -403,10 +414,14 @@ on_node_enum_port_config_done (WpPipewireObject *po, GAsyncResult *res,
 static void
 enum_node_port_config (WpStreamManager *self, WpNode *node)
 {
-  self->pending_enum_port_config++;
-  wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node), "EnumPortConfig",
-      NULL, NULL, (GAsyncReadyCallback) on_node_enum_port_config_done,
-      G_OBJECT (self));
+  GClosure *closure = g_cclosure_new (
+      G_CALLBACK (on_node_enum_port_config_done), self, NULL);
+
+  /* this ignores any pending request for the same node */
+  g_hash_table_insert (self->enum_port_config_closures, node,
+      g_closure_ref (closure));
+  wp_pipewire_object_enum_params_closure (WP_PIPEWIRE_OBJECT (node),
+      "EnumPortConfig", NULL, NULL, closure);
 }
 
 static void
@@ -517,7 +532,7 @@ wp_stream_manager_enable (WpPlugin * plugin, WpTransition * transition)
   WpStreamManager * self = WP_STREAM_MANAGER (plugin);
   g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
 
-  g_return_if_fail (self->pending_enum_port_config == 0);
+  g_return_if_fail (g_hash_table_size (self->enum_port_config_closures) == 0);
   g_return_if_fail (self->pending_streams == 0);
 
   g_return_if_fail (self->nodes_om == NULL);
@@ -546,10 +561,12 @@ wp_stream_manager_disable (WpPlugin * plugin)
     }
   }
 
+  /* the pending requests must not call back after disabling */
+  g_hash_table_remove_all (self->enum_port_config_closures);
+
   g_hash_table_remove_all (self->node_streams);
   g_clear_object (&self->nodes_om);
 
-  self->pending_enum_port_config = 0;
   self->pending_streams = 0;
 }
 
@@ -568,6 +585,7 @@ wp_stream_manager_finalize (GObject * object)
 {
   WpStreamManager * self = WP_STREAM_MANAGER (object);
 
+  g_clear_pointer (&self->enum_port_config_closures, g_hash_table_unref);
   g_clear_pointer (&self->node_streams, g_hash_table_unref);
 
   G_OBJECT_CLASS (wp_stream_manager_parent_class)->finalize (object);

@@ -46,6 +46,13 @@ test(
 )
 
 test(
+  'wp/stream-manager',
+  executable('test-stream-manager', 'stream-manager.c',
+      dependencies: common_deps),
+  env: common_env,
+)
+
+test(
   'wp/metadata',
   executable('test-metadata', 'metadata.c',
       dependencies: common_deps),
