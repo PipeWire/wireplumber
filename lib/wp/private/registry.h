@@ -29,11 +29,6 @@ void wp_registry_attach (WpRegistry *self, struct pw_core *pw_core);
 
 void wp_registry_detach (WpRegistry *self);
 
-void wp_registry_prepare_new_global (WpRegistry * self, guint32 id,
-    guint32 permissions, guint32 flag, GType type,
-    WpGlobalProxy *proxy, const struct spa_dict *props,
-    WpGlobal ** new_global);
-
 void wp_registry_notify_add_object (WpRegistry * self, gpointer object);
 void wp_registry_notify_rm_object (WpRegistry * self, gpointer object);
 
@@ -54,14 +49,8 @@ guint wp_registry_get_n_globals (WpRegistry * self);
 
 /* global */
 
-typedef enum {
-  WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY = 0x1,
-  WP_GLOBAL_FLAG_OWNED_BY_PROXY = 0x2,
-} WpGlobalFlags;
-
 struct _WpGlobal
 {
-  guint32 flags;
   guint32 id;
   GType type;
   guint32 permissions;
@@ -74,7 +63,6 @@ struct _WpGlobal
 GType wp_global_get_type (void);
 
 void wp_global_unref (WpGlobal * self);
-void wp_global_rm_flag (WpGlobal *global, guint rm_flag);
 struct pw_proxy * wp_global_bind (WpGlobal * global);
 
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (WpGlobal, wp_global_unref)

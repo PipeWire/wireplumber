@@ -38,59 +38,15 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-registry")
 /*
  * WpRegistry:
  *
- * The registry keeps track of registered objects on the wireplumber core.
- * There are 3 kinds of registered objects:
+ * The registry keeps track of the objects of the wireplumber core:
  *
- * 1) PipeWire global objects, which live in another process.
+ * 1) Globals of the PipeWire registry. The WpGlobal owns its WpGlobalProxy,
+ *    which object managers create only if they are interested in the global,
+ *    until the global is removed. New globals are kept in tmp_globals and
+ *    exposed together from an idle callback.
  *
- *    These objects are represented by a WpGlobal with the
- *    WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY flag set. They appear when
- *    the registry_global() event is fired and are removed by
- *    registry_global_remove(). These objects do not have an associated
- *    WpProxy, unless there is at least one WpObjectManager that is interested
- *    in them. In this case, a WpProxy is constructed and it is owned by the
- *    WpGlobal until the global is removed by the registry_global_remove() event.
- *
- * 2) PipeWire global objects, which were constructed by this process by calling
- *    into a remote factory (see wp_node_new_from_factory()).
- *
- *    These are owned by their creator and are destroyed by dropping the last
- *    reference to the WpProxy, so they must not be conflated with the registry
- *    object for the same global: everything that consumes registry objects
- *    would then reference them, and only release those references once the
- *    global is gone, which cannot happen until they are destroyed.
- *
- *    They therefore do not claim a WpGlobal ("own-global" is FALSE on them);
- *    the global appears on the registry like any other and gets its own proxy,
- *    as in case 1.
- *
- *    WpGlobal still supports being owned by a proxy through the
- *    WP_GLOBAL_FLAG_OWNED_BY_PROXY flag, which wp_registry_prepare_new_global()
- *    sets when the proxy receives its 'bound' event. As the flag name suggests,
- *    such globals are "owned" by the WpProxy and the WpGlobal has no ref on the
- *    WpProxy itself. This allows destroying the proxy in client code by dropping
- *    its last reference.
- *
- *    Normally, these global objects also appear on the pipewire registry. When
- *    this happens, the WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY flag is also added
- *    and that keeps an additional reference on the global (both flags must
- *    be dropped before the WpGlobal is destroyed).
- *
- *    In some cases, such an object might appear first on the registry and
- *    then receive the 'bound' event. In order to handle this situation, globals
- *    are not advertised immediately when they appear on the registry, but
- *    they are added on a tmp_globals list instead, which is emptied on the
- *    next core sync. In all cases, the proxy 'bound' and the registry 'global'
- *    events will be fired in the same sync cycle, so we can catch a late
- *    'bound' event and still associate the proxy with the WpGlobal before
- *    object managers are notified about the existence of this global.
- *
- * 3) WirePlumber global objects (WpModule, WpPlugin).
- *
- *    These are local objects that have nothing to do with PipeWire. They do not
- *    have a global id and they are also not subclasses of WpProxy. The registry
- *    always owns a reference on them, so that they are kept alive for as long
- *    as the WpCore is alive.
+ * 2) Local objects, such as WpPlugin, which have no global. The registry
+ *    owns a reference on them for as long as the core is alive.
  */
 
 struct _WpRegistry
@@ -128,6 +84,8 @@ wp_global_unref (WpGlobal * self)
 {
   g_rc_box_release_full (self, (GDestroyNotify) wp_global_clear);
 }
+
+static void wp_global_remove (WpGlobal *global);
 
 static void
 object_manager_destroyed (gpointer data, GObject * om)
@@ -173,6 +131,9 @@ find_proxy_instance_type (const char * type, guint32 version)
   return WP_TYPE_GLOBAL_PROXY;
 }
 
+static void prepare_new_global (WpRegistry * self, guint32 id,
+    guint32 permissions, GType type, const struct spa_dict *props);
+
 /* called by the registry when a global appears */
 static void
 registry_global (void *data, uint32_t id, uint32_t permissions,
@@ -186,8 +147,7 @@ registry_global (void *data, uint32_t id, uint32_t permissions,
       "global:%u perm:0x%x type:%s/%u -> %s",
       id, permissions, type, version, g_type_name (gtype));
 
-  wp_registry_prepare_new_global (self, id, permissions,
-      WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY, gtype, NULL, props, NULL);
+  prepare_new_global (self, id, permissions, gtype, props);
 }
 
 /* called by the registry when a global is removed */
@@ -212,14 +172,13 @@ registry_global_remove (void *data, uint32_t id)
     }
   }
 
-  g_return_if_fail (global &&
-      global->flags & WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY);
+  g_return_if_fail (global);
 
   g_autoptr (WpCore) core = wp_registry_get_core (self);
   wp_debug_object (core,
       "global removed:%u type:%s", id, g_type_name (global->type));
 
-  wp_global_rm_flag (global, WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY);
+  wp_global_remove (global);
 
   /* objects may stop matching without the removed global */
   object_managers = copy_object_managers (self);
@@ -483,10 +442,9 @@ wp_registry_detach (WpRegistry *self)
     if (global->proxy)
       wp_registry_notify_rm_object (self, global->proxy);
 
-    /* remove the APPEARS_ON_REGISTRY flag to unref the proxy if it is owned
-      by the registry; set registry to NULL to avoid further interference */
+    /* set registry to NULL to avoid further interference */
     global->registry = NULL;
-    wp_global_rm_flag (global, WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY);
+    wp_global_remove (global);
 
     /* the registry's ref on global is dropped here; it may still live if
       there is a proxy that owns a ref on it, but global->registry is set
@@ -497,7 +455,7 @@ wp_registry_detach (WpRegistry *self)
   while (self->tmp_globals->len > 0) {
     g_autoptr (WpGlobal) global = g_ptr_array_steal_index_fast (
         self->tmp_globals, self->tmp_globals->len - 1);
-    wp_global_rm_flag (global, WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY);
+    wp_global_remove (global);
   }
 }
 
@@ -520,20 +478,13 @@ expose_tmp_globals (WpCore *core)
     WpGlobal *g = g_ptr_array_index (tmp_globals, i);
 
     /* if global was already removed, drop it */
-    if (g->flags == 0 || g->id == SPA_ID_INVALID)
+    if (g->id == SPA_ID_INVALID)
       continue;
-
-    /* if old global is owned by proxy, remove it */
-    if (self->globals->len > g->id) {
-      WpGlobal *old_g = g_ptr_array_index (self->globals, g->id);
-      if (old_g && (old_g->flags & WP_GLOBAL_FLAG_OWNED_BY_PROXY))
-        wp_global_rm_flag (old_g, WP_GLOBAL_FLAG_OWNED_BY_PROXY);
-    }
 
     g_return_val_if_fail (self->globals->len <= g->id ||
         g_ptr_array_index (self->globals, g->id) == NULL, G_SOURCE_REMOVE);
 
-    /* set the registry, so that wp_global_rm_flag() can work full-scale */
+    /* set the registry, so that wp_global_remove() can work full-scale */
     g->registry = self;
 
     /* store it in the globals list */
@@ -558,7 +509,7 @@ expose_tmp_globals (WpCore *core)
       WpGlobal *g = g_ptr_array_index (tmp_globals, i);
 
       /* if global was already removed, drop it */
-      if (g->flags == 0 || g->id == SPA_ID_INVALID)
+      if (g->id == SPA_ID_INVALID)
         continue;
 
       wp_object_manager_add_global (om, g);
@@ -569,85 +520,36 @@ expose_tmp_globals (WpCore *core)
   return G_SOURCE_REMOVE;
 }
 
-/*
- * \param new_global (out) (transfer full) (optional): the new global
- *
- * This is normally called up to 2 times in the same sync cycle:
- * one from registry_global(), another from the proxy bound event
- * Unfortunately the order in which those 2 events happen is specific
- * to the implementation of the object, which is why this is implemented
- * with a temporary globals list that get exposed later to the object managers
- */
-void
-wp_registry_prepare_new_global (WpRegistry * self, guint32 id,
-    guint32 permissions, guint32 flag, GType type,
-    WpGlobalProxy *proxy, const struct spa_dict *props,
-    WpGlobal ** new_global)
+static void
+prepare_new_global (WpRegistry * self, guint32 id, guint32 permissions,
+    GType type, const struct spa_dict *props)
 {
   g_autoptr (WpGlobal) global = NULL;
   g_autoptr (WpCore) core = wp_registry_get_core (self);
 
-  g_return_if_fail (flag != 0);
   g_return_if_fail (core);
 
-  for (guint i = 0; i < self->tmp_globals->len; i++) {
-    WpGlobal *g = g_ptr_array_index (self->tmp_globals, i);
-    if (g->id == id) {
-      global = wp_global_ref (g);
-      break;
-    }
+  wp_debug_object (core, "new WpGlobal:%u type:%s", id, g_type_name (type));
+
+  global = g_rc_box_new0 (WpGlobal);
+  global->id = id;
+  global->type = type;
+  global->permissions = permissions;
+  global->properties = props ?
+      wp_properties_new_copy_dict (props) : wp_properties_new_empty ();
+  g_ptr_array_add (self->tmp_globals, wp_global_ref (global));
+
+  /* ensure we have 'object.id' so that we can filter by id on object managers */
+  wp_properties_setf (global->properties, PW_KEY_OBJECT_ID, "%u", global->id);
+
+  /* schedule exposing when adding the first global */
+  if (self->tmp_globals->len == 1) {
+    WpMainContext *wp_ctx =
+        wp_core_get_main_context (core);
+    wp_context_idle_add_closure (WP_CONTEXT (wp_ctx),
+        NULL,
+        g_cclosure_new_object (G_CALLBACK (expose_tmp_globals), G_OBJECT (core)));
   }
-
-  wp_debug_object (core, "%s WpGlobal:%u type:%s proxy:%p",
-      global ? "reuse" : "new", id, g_type_name (type),
-      (global && global->proxy) ? global->proxy : proxy);
-
-  if (!global) {
-    global = g_rc_box_new0 (WpGlobal);
-    global->flags = flag;
-    global->id = id;
-    global->type = type;
-    global->permissions = permissions;
-    global->properties = props ?
-        wp_properties_new_copy_dict (props) : wp_properties_new_empty ();
-    global->proxy = proxy;
-    g_ptr_array_add (self->tmp_globals, wp_global_ref (global));
-
-    /* ensure we have 'object.id' so that we can filter by id on object managers */
-    wp_properties_setf (global->properties, PW_KEY_OBJECT_ID, "%u", global->id);
-
-    /* schedule exposing when adding the first global */
-    if (self->tmp_globals->len == 1) {
-      WpMainContext *wp_ctx =
-          wp_core_get_main_context (core);
-      wp_context_idle_add_closure (WP_CONTEXT (wp_ctx),
-          NULL,
-          g_cclosure_new_object (G_CALLBACK (expose_tmp_globals), G_OBJECT (core)));
-    }
-  } else {
-    /* store the most permissive permissions */
-    if (permissions > global->permissions)
-      global->permissions = permissions;
-
-    global->flags |= flag;
-
-    /* store the most deep type (i.e. WpImplNode instead of WpNode),
-       so that object-manager interests can work more accurately
-       if the interest is on a specific subclass */
-    if (g_type_depth (type) > g_type_depth (global->type))
-      global->type = type;
-
-    if (proxy) {
-      g_return_if_fail (global->proxy == NULL);
-      global->proxy = proxy;
-    }
-
-    if (props)
-      wp_properties_update_from_dict (global->properties, props);
-  }
-
-  if (new_global)
-    *new_global = g_steal_pointer (&global);
 }
 
 void
@@ -809,67 +711,42 @@ wp_registry_test_feature (WpRegistry * self, const gchar * feature)
 
 G_DEFINE_BOXED_TYPE (WpGlobal, wp_global, wp_global_ref, wp_global_unref)
 
-void
-wp_global_rm_flag (WpGlobal *global, guint rm_flag)
+/* the global was removed from the pipewire registry */
+static void
+wp_global_remove (WpGlobal *global)
 {
   WpRegistry *reg = global->registry;
   guint32 id = global->id;
 
-  /* no flag to remove */
-  if (!(global->flags & rm_flag))
+  if (id == SPA_ID_INVALID)
     return;
 
-  wp_trace_boxed (WP_TYPE_GLOBAL, global,
-      "remove global %u flag 0x%x [flags:0x%x, reg:%p]",
-      id, rm_flag, global->flags, reg);
+  wp_trace_boxed (WP_TYPE_GLOBAL, global, "remove global %u [reg:%p]", id, reg);
 
-  /* global was owned by the proxy; by removing the flag, we clear out
-     also the proxy pointer, which is presumably no longer valid and we
-     notify all listeners that the proxy is gone */
-  if (rm_flag == WP_GLOBAL_FLAG_OWNED_BY_PROXY) {
-    global->flags &= ~WP_GLOBAL_FLAG_OWNED_BY_PROXY;
-    if (reg && global->proxy) {
-      wp_registry_notify_rm_object (reg, global->proxy);
-    }
+  if (global->proxy) {
+    /* take the global's ref on its proxy */
+    g_autoptr (WpGlobalProxy) proxy = global->proxy;
     global->proxy = NULL;
-  }
-  /* registry removed the global */
-  else if (rm_flag == WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY) {
-    global->flags &= ~WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY;
 
-    /* destroy the proxy if it exists */
-    if (global->proxy) {
-      /* steal the proxy to avoid calling wp_registry_notify_rm_object()
-         again while removing OWNED_BY_PROXY;
-         keep a temporary ref so that _deactivate() doesn't crash in case the
-         pw-proxy-destroyed signal causes external references to be dropped */
-      g_autoptr (WpGlobalProxy) proxy =
-          g_object_ref (g_steal_pointer (&global->proxy));
+    if (reg)
+      wp_registry_notify_rm_object (reg, proxy);
 
-      /* notify all listeners that the proxy is gone */
-      if (reg)
-        wp_registry_notify_rm_object (reg, proxy);
-
-      /* remove FEATURE_BOUND to destroy the underlying pw_proxy; this also
-         stops all in-progress activations */
-      wp_object_deactivate (WP_OBJECT (proxy), WP_PROXY_FEATURE_BOUND);
-
-      /* if the proxy is not owning the global, unref it */
-      if (global->flags == 0)
-        g_object_unref (proxy);
-    }
-
-    /* It's possible to receive consecutive {add, remove, add} events for the
-     * same id. Since the WpGlobal might not be destroyed immediately below,
-     * (e.g. it's in tmp_globals list), we must invalidate the id now, so that
-     * this WpGlobal is not used in reference to objects added later.
-     */
-    global->id = SPA_ID_INVALID;
-    wp_properties_setf (global->properties, PW_KEY_OBJECT_ID, NULL);
+    /* remove FEATURE_BOUND to destroy the underlying pw_proxy; this also
+       stops all in-progress activations */
+    wp_object_deactivate (WP_OBJECT (proxy), WP_PROXY_FEATURE_BOUND);
   }
 
-  /* drop the registry's ref on global when it does not appear on the registry anymore */
-  if (!(global->flags & WP_GLOBAL_FLAG_APPEARS_ON_REGISTRY) && reg) {
+  /* It's possible to receive consecutive {add, remove, add} events for the
+   * same id. Since the WpGlobal might not be destroyed immediately below,
+   * (e.g. it's in tmp_globals list), we must invalidate the id now, so that
+   * this WpGlobal is not used in reference to objects added later.
+   */
+  global->id = SPA_ID_INVALID;
+  wp_properties_setf (global->properties, PW_KEY_OBJECT_ID, NULL);
+
+  /* drop the registry's ref on global; this may destroy it */
+  if (reg) {
+    global->registry = NULL;
     g_clear_pointer (&g_ptr_array_index (reg->globals, id), wp_global_unref);
   }
 }
