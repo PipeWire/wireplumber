@@ -58,7 +58,7 @@ wp_settings_plugin_init (WpSettingsPlugin * self)
 }
 
 static void
-on_persistent_metadata_changed (WpMetadata *m, guint32 subject,
+on_persistent_metadata_changed (WpImplMetadata *m, guint32 subject,
    const gchar *key, const gchar *type, const gchar *value, gpointer d)
 {
   WpSettingsPlugin *self = WP_SETTINGS_PLUGIN (d);
@@ -83,7 +83,7 @@ on_persistent_metadata_changed (WpMetadata *m, guint32 subject,
 
   /* Also update current settings with new value */
   if (value)
-    wp_metadata_set (WP_METADATA (self->impl_metadata), 0, key, type, value);
+    wp_impl_metadata_set (self->impl_metadata, 0, key, type, value);
 }
 
 WpProperties *
@@ -135,7 +135,7 @@ load_configuration_settings (WpSettingsPlugin *self)
 }
 
 static void
-on_metadata_activated (WpMetadata * m, GAsyncResult * res,
+on_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
     gpointer user_data)
 {
   WpTransition *transition = WP_TRANSITION (user_data);
@@ -167,7 +167,7 @@ on_metadata_activated (WpMetadata * m, GAsyncResult * res,
 
   /* Populate settings metadata from schema using values from configuration if
    * they are present, otherwise use default values */
-  it = wp_metadata_new_iterator (WP_METADATA (self->schema_impl_metadata), 0);
+  it = wp_impl_metadata_new_iterator (self->schema_impl_metadata, 0);
   for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
     WpMetadataItem *mi = g_value_get_boxed (&item);
     const gchar *key = wp_metadata_item_get_key (mi);
@@ -201,14 +201,14 @@ on_metadata_activated (WpMetadata * m, GAsyncResult * res,
     /* Add setting in the metadata */
     wp_debug_object (self, "adding setting to %s metadata: %s = %s",
         self->metadata_name, key, value);
-    wp_metadata_set (m, 0, key, "Spa:String:JSON", value);
+    wp_impl_metadata_set (m, 0, key, "Spa:String:JSON", value);
   }
 
   wp_object_update_features (WP_OBJECT (self), WP_PLUGIN_FEATURE_ENABLED, 0);
 }
 
 static void
-on_persistent_metadata_activated (WpMetadata * m, GAsyncResult * res,
+on_persistent_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
     gpointer user_data)
 {
   WpTransition *transition = WP_TRANSITION (user_data);
@@ -239,7 +239,7 @@ on_persistent_metadata_activated (WpMetadata * m, GAsyncResult * res,
 
     wp_debug_object (self, "adding persistent setting to %s metadata: %s = %s",
         self->metadata_persistent_name, key, value);
-    wp_metadata_set (m, 0, key, "Spa:String:JSON", value);
+    wp_impl_metadata_set (m, 0, key, "Spa:String:JSON", value);
   }
 
   /* monitor changes in persistent metadata */
@@ -257,7 +257,7 @@ on_persistent_metadata_activated (WpMetadata * m, GAsyncResult * res,
 }
 
 static void
-on_schema_metadata_activated (WpMetadata * m, GAsyncResult * res,
+on_schema_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
     gpointer user_data)
 {
   WpTransition *transition = WP_TRANSITION (user_data);
@@ -306,7 +306,7 @@ on_schema_metadata_activated (WpMetadata * m, GAsyncResult * res,
 
       wp_debug_object (self, "adding schema setting to %s metadata: %s = %s",
           self->metadata_schema_name, key, value);
-      wp_metadata_set (m, 0, key, "Spa:String:JSON", value);
+      wp_impl_metadata_set (m, 0, key, "Spa:String:JSON", value);
     }
   } else {
     wp_warning_object (self, "settings schema not found in configuration");

@@ -88,20 +88,27 @@ SimpleEventHook {
   end
 }:register ()
 
-metadata_added_hook = SimpleEventHook {
-  name = "test-default-streams/metadata-added",
-  after = "default-streams/metadata-added",
+-- the restored keys come back from PipeWire after the metadata is added
+SimpleEventHook {
+  name = "test-default-streams/metadata-restored",
+  after = "test-default-streams/restart-metadata",
   interests = {
     EventInterest {
-      Constraint { "event.type", "=", "metadata-added" },
+      Constraint { "event.type", "=", "metadata-changed" },
       Constraint { "metadata.name", "=", "default" },
+      Constraint { "event.subject.key", "c", "default.configured.audio.sink",
+          "default.configured.audio.source", "default.configured.video.source"
+      },
     },
   },
   execute = function (event)
-    local source = event:get_source ()
-    local om = source:call ("get-object-manager", "metadata")
-    local metadata = om:lookup { Constraint { "metadata.name", "=", "default" } }
+    local metadata = event:get_subject ()
 
+    if stored_count <= 3 then
+      return
+    end
+
+    device_match_count = 0
     for k, v in pairs (expected_values_table) do
       local obj = metadata:find (0, k)
       if obj then

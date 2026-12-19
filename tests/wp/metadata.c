@@ -7,6 +7,7 @@
  */
 
 #include "../common/base-test-fixture.h"
+#include "../common/client-context-utils.h"
 
 typedef struct {
   WpBaseTestFixture base;
@@ -14,7 +15,7 @@ typedef struct {
   WpObjectManager *export_om;
   WpObjectManager *proxy_om;
 
-  WpMetadata *impl_metadata;
+  WpMetadata *global_metadata;
   WpMetadata *proxy_metadata;
 
   gint n_events;
@@ -25,7 +26,16 @@ static void
 test_metadata_setup (TestFixture *self, gconstpointer user_data)
 {
   wp_base_test_fixture_setup (&self->base, WP_BASE_TEST_FLAG_CLIENT_CORE);
+  wp_test_client_context_load (&self->base);
   self->export_om = wp_object_manager_new (self->base.core);
+  self->proxy_om = wp_object_manager_new (self->base.client_core);
+}
+
+static void
+test_metadata_setup_no_client_context (TestFixture *self,
+    gconstpointer user_data)
+{
+  wp_base_test_fixture_setup (&self->base, WP_BASE_TEST_FLAG_CLIENT_CORE);
   self->proxy_om = wp_object_manager_new (self->base.client_core);
 }
 
@@ -43,10 +53,10 @@ test_metadata_basic_exported_object_added (WpObjectManager *om,
 {
   g_debug ("exported object added");
 
-  g_assert_true (WP_IS_IMPL_METADATA (metadata));
+  g_assert_true (WP_IS_METADATA (metadata));
 
-  g_assert_null (fixture->impl_metadata);
-  fixture->impl_metadata = WP_METADATA (metadata);
+  g_assert_null (fixture->global_metadata);
+  fixture->global_metadata = WP_METADATA (metadata);
 
   if (++fixture->n_events == 3)
     g_main_loop_quit (fixture->base.loop);
@@ -58,10 +68,10 @@ test_metadata_basic_exported_object_removed (WpObjectManager *om,
 {
   g_debug ("exported object removed");
 
-  g_assert_true (WP_IS_IMPL_METADATA (metadata));
+  g_assert_true (WP_IS_METADATA (metadata));
 
-  g_assert_nonnull (fixture->impl_metadata);
-  fixture->impl_metadata = NULL;
+  g_assert_nonnull (fixture->global_metadata);
+  fixture->global_metadata = NULL;
 
   if (++fixture->n_events == 2)
     g_main_loop_quit (fixture->base.loop);
@@ -131,18 +141,19 @@ test_metadata_basic_changed (WpMetadata *metadata, guint32 subject,
 static void
 test_metadata_basic (TestFixture *fixture, gconstpointer data)
 {
-  g_autoptr (WpMetadata) metadata = NULL;
+  g_autoptr (WpImplMetadata) impl = NULL;
+  WpMetadata *metadata;
 
   /* set up the export side */
   g_signal_connect (fixture->export_om, "object_added",
       (GCallback) test_metadata_basic_exported_object_added, fixture);
   g_signal_connect (fixture->export_om, "object-removed",
       (GCallback) test_metadata_basic_exported_object_removed, fixture);
-  wp_object_manager_add_interest (fixture->export_om, WP_TYPE_IMPL_METADATA,
+  wp_object_manager_add_interest (fixture->export_om, WP_TYPE_METADATA,
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", "default",
       NULL);
   wp_object_manager_request_object_features (fixture->export_om,
-      WP_TYPE_IMPL_METADATA, WP_OBJECT_FEATURES_ALL);
+      WP_TYPE_METADATA, WP_OBJECT_FEATURES_ALL);
   test_object_manager_install (fixture->export_om);
 
   /* set up the proxy side */
@@ -158,56 +169,31 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
   test_object_manager_install (fixture->proxy_om);
 
   /* create metadata */
-  metadata = WP_METADATA (wp_impl_metadata_new (fixture->base.core));
-  wp_metadata_set (metadata, 0, "test-key", NULL, "test-value");
-  wp_metadata_set (metadata, 15, "toast", "Spa:Int", "15");
-
-  /* verify properties are set before export */
-  {
-    g_autoptr (WpIterator) iter = wp_metadata_new_iterator (metadata, PW_ID_ANY);
-    g_auto (GValue) val = G_VALUE_INIT;
-    guint subject = -1;
-    const gchar *key = NULL, *type = NULL, *value = NULL;
-    WpMetadataItem *mi;
-
-    g_assert_true (wp_iterator_next (iter, &val));
-    mi = g_value_get_boxed (&val);
-    subject = wp_metadata_item_get_subject (mi);
-    g_assert_cmpint (subject, ==, 0);
-    key = wp_metadata_item_get_key (mi);
-    g_assert_cmpstr (key, ==, "test-key");
-    type = wp_metadata_item_get_value_type (mi);
-    g_assert_cmpstr (type, ==, "string");
-    value = wp_metadata_item_get_value (mi);
-    g_assert_cmpstr (value, ==, "test-value");
-    g_value_unset (&val);
-
-    g_assert_true (wp_iterator_next (iter, &val));
-
-    mi = g_value_get_boxed (&val);
-    subject = wp_metadata_item_get_subject (mi);
-    g_assert_cmpint (subject, ==, 15);
-    key = wp_metadata_item_get_key (mi);
-    g_assert_cmpstr (key, ==, "toast");
-    type = wp_metadata_item_get_value_type (mi);
-    g_assert_cmpstr (type, ==, "Spa:Int");
-    value = wp_metadata_item_get_value (mi);
-    g_assert_cmpstr (value, ==, "15");
-    g_value_unset (&val);
-
-    g_assert_false (wp_iterator_next (iter, &val));
-  }
+  impl = wp_impl_metadata_new (fixture->base.core);
 
   /* do export and run until objects are created and features are cached */
   fixture->n_events = 0;
-  wp_object_activate (WP_OBJECT (metadata), WP_OBJECT_FEATURES_ALL, NULL,
+  wp_object_activate (WP_OBJECT (impl), WP_OBJECT_FEATURES_ALL, NULL,
       (GAsyncReadyCallback) test_metadata_basic_export_done, fixture);
   if (fixture->n_events < 3)
     g_main_loop_run (fixture->base.loop);
   g_assert_cmpint (fixture->n_events, ==, 3);
-  g_assert_nonnull (fixture->impl_metadata);
+  g_assert_nonnull (fixture->global_metadata);
   g_assert_nonnull (fixture->proxy_metadata);
-  g_assert_true (fixture->impl_metadata == metadata);
+  metadata = fixture->global_metadata;
+
+  /* setup change signals */
+  g_signal_connect (fixture->proxy_metadata, "changed",
+      (GCallback) test_metadata_basic_changed, fixture);
+  g_signal_connect (metadata, "changed",
+      (GCallback) test_metadata_basic_changed, fixture);
+
+  /* set properties on the global and run until they are on both sides */
+  fixture->n_events = 0;
+  wp_metadata_set (metadata, 0, "test-key", NULL, "test-value");
+  wp_metadata_set (metadata, 15, "toast", "Spa:Int", "15");
+  g_main_loop_run (fixture->base.loop);
+  g_assert_cmpint (fixture->n_events, ==, 4);
 
   /* test round 1: verify the values on the proxy */
   {
@@ -245,18 +231,12 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
     g_assert_false (wp_iterator_next (iter, &val));
   }
 
-  /* setup change signals */
-  g_signal_connect (fixture->proxy_metadata, "changed",
-      (GCallback) test_metadata_basic_changed, fixture);
-  g_signal_connect (metadata, "changed",
-      (GCallback) test_metadata_basic_changed, fixture);
-
   /* change properties on the proxy */
+  fixture->n_events = 0;
   wp_metadata_set (fixture->proxy_metadata, 15, "toast", "Spa:Int", "20");
   wp_metadata_set (fixture->proxy_metadata, 0, "3rd.key", NULL, "3rd.value");
 
   /* run until the change is on both sides */
-  fixture->n_events = 0;
   g_main_loop_run (fixture->base.loop);
   g_assert_cmpint (fixture->n_events, ==, 4);
 
@@ -354,7 +334,7 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
     g_assert_false (wp_iterator_next (iter, &val));
   }
 
-  /* change properties on the exported */
+  /* change properties on the global */
   fixture->n_events = 0;
   wp_metadata_set (metadata, 0, "4th.key", NULL, "4th.value");
   wp_metadata_set (metadata, 0, "test-key", NULL, "new.value");
@@ -536,12 +516,12 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
 
   /* destroy impl metadata */
   fixture->n_events = 0;
-  g_clear_object (&metadata);
+  g_clear_object (&impl);
 
   /* run until objects are destroyed */
   g_main_loop_run (fixture->base.loop);
   g_assert_cmpint (fixture->n_events, ==, 2);
-  g_assert_null (fixture->impl_metadata);
+  g_assert_null (fixture->global_metadata);
   g_assert_null (fixture->proxy_metadata);
 }
 
@@ -555,27 +535,183 @@ test_metadata_append_key (const GValue * item, GValue * ret, gpointer data)
 static void
 test_metadata_iterator_fold (TestFixture *fixture, gconstpointer data)
 {
-  g_autoptr (WpMetadata) metadata =
-      WP_METADATA (wp_impl_metadata_new (fixture->base.core));
+  g_autoptr (WpImplMetadata) metadata =
+      wp_impl_metadata_new (fixture->base.core);
   g_autoptr (WpIterator) all = NULL;
   g_autoptr (WpIterator) subject = NULL;
   g_autoptr (GString) keys = g_string_new (NULL);
 
-  wp_metadata_set (metadata, 0, "a", NULL, "1");
-  wp_metadata_set (metadata, 1, "b", NULL, "2");
-  wp_metadata_set (metadata, 0, "c", NULL, "3");
+  wp_impl_metadata_set (metadata, 0, "a", NULL, "1");
+  wp_impl_metadata_set (metadata, 1, "b", NULL, "2");
+  wp_impl_metadata_set (metadata, 0, "c", NULL, "3");
   test_object_activate (&fixture->base, WP_OBJECT (metadata),
       WP_OBJECT_FEATURES_ALL);
 
-  all = wp_metadata_new_iterator (metadata, PW_ID_ANY);
+  all = wp_impl_metadata_new_iterator (metadata, PW_ID_ANY);
   g_assert_true (wp_iterator_fold (all, test_metadata_append_key, NULL, keys));
   g_assert_cmpstr (keys->str, ==, "abc");
 
   g_string_truncate (keys, 0);
-  subject = wp_metadata_new_iterator (metadata, 0);
+  subject = wp_impl_metadata_new_iterator (metadata, 0);
   g_assert_true (wp_iterator_fold (subject, test_metadata_append_key, NULL,
       keys));
   g_assert_cmpstr (keys->str, ==, "ac");
+}
+
+static void
+test_metadata_impl_changed (WpImplMetadata *impl, guint32 subject,
+    const gchar *key, const gchar *type, const gchar *value,
+    TestFixture *fixture)
+{
+  fixture->n_events++;
+}
+
+/* the values are kept when deactivated, and exported again when activated */
+static void
+test_metadata_impl_reactivate (WpImplMetadata *impl, TestFixture *fixture)
+{
+  g_autoptr (WpMetadata) proxy = NULL;
+
+  wp_impl_metadata_set (impl, 0, "kept", NULL, "k");
+  wp_object_deactivate (WP_OBJECT (impl), WP_OBJECT_FEATURES_ALL);
+  g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "kept", NULL), ==, "k");
+  wp_impl_metadata_set (impl, 0, "inactive", NULL, "i");
+  while (wp_object_manager_get_n_objects (fixture->proxy_om) > 0)
+    g_main_context_iteration (fixture->base.context, TRUE);
+
+  test_object_activate (&fixture->base, WP_OBJECT (impl),
+      WP_OBJECT_FEATURES_ALL);
+  while (!(proxy = wp_object_manager_lookup (fixture->proxy_om,
+              WP_TYPE_METADATA, NULL)) ||
+      !wp_metadata_find (proxy, 0, "kept", NULL) ||
+      !wp_metadata_find (proxy, 0, "inactive", NULL)) {
+    g_clear_object (&proxy);
+    g_main_context_iteration (fixture->base.context, TRUE);
+  }
+}
+
+static void
+test_metadata_impl (TestFixture *fixture, gconstpointer data)
+{
+  g_autoptr (WpImplMetadata) impl = NULL;
+  const gchar *type = NULL;
+
+  wp_object_manager_add_interest (fixture->proxy_om, WP_TYPE_METADATA,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", "impl",
+      NULL);
+  wp_object_manager_request_object_features (fixture->proxy_om,
+      WP_TYPE_METADATA, WP_OBJECT_FEATURES_ALL);
+  test_object_manager_install (fixture->proxy_om);
+
+  /* the values set before the export are its initial values */
+  impl = wp_impl_metadata_new_full (fixture->base.core, "impl", NULL);
+  wp_impl_metadata_set (impl, 0, "initial", NULL, "1");
+  g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "initial", &type), ==, "1");
+  g_assert_cmpstr (type, ==, "string");
+  test_object_activate (&fixture->base, WP_OBJECT (impl),
+      WP_OBJECT_FEATURES_ALL);
+  g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "initial", NULL), ==, "1");
+
+  while (!(fixture->proxy_metadata = wp_object_manager_lookup (
+              fixture->proxy_om, WP_TYPE_METADATA, NULL)))
+    g_main_context_iteration (fixture->base.context, TRUE);
+  g_object_unref (fixture->proxy_metadata);
+  while (!wp_metadata_find (fixture->proxy_metadata, 0, "initial", NULL))
+    g_main_context_iteration (fixture->base.context, TRUE);
+
+  /* our changes are stored right away */
+  g_signal_connect (impl, "changed", (GCallback) test_metadata_impl_changed,
+      fixture);
+  fixture->n_events = 0;
+  wp_impl_metadata_set (impl, 15, "toast", "Spa:Int", "15");
+  g_assert_cmpint (fixture->n_events, ==, 1);
+  g_assert_cmpstr (wp_impl_metadata_find (impl, 15, "toast", &type), ==, "15");
+  g_assert_cmpstr (type, ==, "Spa:Int");
+  while (!wp_metadata_find (fixture->proxy_metadata, 15, "toast", NULL))
+    g_main_context_iteration (fixture->base.context, TRUE);
+
+  /* the changes of other clients come back */
+  fixture->n_events = 0;
+  wp_metadata_set (fixture->proxy_metadata, 0, "remote", NULL, "r");
+  while (!wp_impl_metadata_find (impl, 0, "remote", NULL))
+    g_main_context_iteration (fixture->base.context, TRUE);
+  g_assert_cmpint (fixture->n_events, ==, 1);
+  g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "remote", NULL), ==, "r");
+
+  /* a change of another client that is not handled yet by the main thread
+     does not override our later change */
+  {
+    wp_metadata_set (fixture->proxy_metadata, 0, "race", NULL, "remote");
+    g_main_context_iteration (fixture->base.context, FALSE);
+    g_usleep (G_USEC_PER_SEC / 5);
+    wp_impl_metadata_set (impl, 0, "race", NULL, "local");
+    while (g_strcmp0 (wp_metadata_find (fixture->proxy_metadata, 0, "race",
+            NULL), "local"))
+      g_main_context_iteration (fixture->base.context, TRUE);
+    g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "race", NULL), ==,
+        "local");
+  }
+
+  /* clearing removes all the values */
+  fixture->n_events = 0;
+  wp_impl_metadata_clear (impl);
+  g_assert_cmpint (fixture->n_events, ==, 2);
+  g_assert_null (wp_impl_metadata_find (impl, 0, "initial", NULL));
+  g_assert_null (wp_impl_metadata_find (impl, 15, "toast", NULL));
+  g_assert_null (wp_impl_metadata_find (impl, 0, "remote", NULL));
+  g_assert_null (wp_impl_metadata_find (impl, 0, "race", NULL));
+  while (wp_metadata_find (fixture->proxy_metadata, 0, "initial", NULL) ||
+      wp_metadata_find (fixture->proxy_metadata, 0, "race", NULL) ||
+      wp_metadata_find (fixture->proxy_metadata, 15, "toast", NULL) ||
+      wp_metadata_find (fixture->proxy_metadata, 0, "remote", NULL))
+    g_main_context_iteration (fixture->base.context, TRUE);
+  fixture->proxy_metadata = NULL;
+
+  test_metadata_impl_reactivate (impl, fixture);
+}
+
+/* without a client context, the metadata is exported on the core */
+static void
+test_metadata_impl_no_client_context (TestFixture *fixture,
+    gconstpointer data)
+{
+  g_autoptr (WpImplMetadata) impl = NULL;
+
+  wp_object_manager_add_interest (fixture->proxy_om, WP_TYPE_METADATA,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", "impl",
+      NULL);
+  wp_object_manager_request_object_features (fixture->proxy_om,
+      WP_TYPE_METADATA, WP_OBJECT_FEATURES_ALL);
+  test_object_manager_install (fixture->proxy_om);
+
+  impl = wp_impl_metadata_new_full (fixture->base.core, "impl", NULL);
+  wp_impl_metadata_set (impl, 0, "initial", NULL, "1");
+  test_object_activate (&fixture->base, WP_OBJECT (impl),
+      WP_OBJECT_FEATURES_ALL);
+
+  while (!(fixture->proxy_metadata = wp_object_manager_lookup (
+              fixture->proxy_om, WP_TYPE_METADATA, NULL)))
+    g_main_context_iteration (fixture->base.context, TRUE);
+  g_object_unref (fixture->proxy_metadata);
+  while (!wp_metadata_find (fixture->proxy_metadata, 0, "initial", NULL))
+    g_main_context_iteration (fixture->base.context, TRUE);
+
+  /* our changes are stored right away */
+  wp_impl_metadata_set (impl, 0, "local", NULL, "l");
+  g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "local", NULL), ==, "l");
+
+  /* the changes of other clients come back without a change of ours */
+  g_signal_connect (impl, "changed", (GCallback) test_metadata_impl_changed,
+      fixture);
+  fixture->n_events = 0;
+  wp_metadata_set (fixture->proxy_metadata, 0, "remote", NULL, "r");
+  while (!wp_impl_metadata_find (impl, 0, "remote", NULL))
+    g_main_context_iteration (fixture->base.context, TRUE);
+  g_assert_cmpint (fixture->n_events, ==, 1);
+  g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "remote", NULL), ==, "r");
+  fixture->proxy_metadata = NULL;
+
+  test_metadata_impl_reactivate (impl, fixture);
 }
 
 gint
@@ -588,6 +724,11 @@ main (gint argc, gchar *argv[])
       test_metadata_setup, test_metadata_basic, test_metadata_teardown);
   g_test_add ("/wp/metadata/iterator-fold", TestFixture, NULL,
       test_metadata_setup, test_metadata_iterator_fold, test_metadata_teardown);
+  g_test_add ("/wp/metadata/impl", TestFixture, NULL,
+      test_metadata_setup, test_metadata_impl, test_metadata_teardown);
+  g_test_add ("/wp/metadata/impl-no-client-context", TestFixture, NULL,
+      test_metadata_setup_no_client_context,
+      test_metadata_impl_no_client_context, test_metadata_teardown);
 
   return g_test_run ();
 }

@@ -643,7 +643,7 @@ state_metadata_clear (WpStateMetadata *self)
 }
 
 static void
-on_state_metadata_changed (WpMetadata *m, guint32 subject,
+on_state_metadata_changed (WpImplMetadata *m, guint32 subject,
     const gchar *key, const gchar *type, const gchar *value, gpointer d)
 {
   WpStateMetadata * self = WP_STATE_METADATA (d);
@@ -670,8 +670,6 @@ on_metadata_activated (WpObject * proxy, GAsyncResult * res,
 {
   WpStateMetadata *self = wp_transition_get_source_object (transition);
   g_autoptr (GError) error = NULL;
-  g_autoptr (WpIterator) it = NULL;
-  GValue v = G_VALUE_INIT;
 
   /* Make sure there were no errors when activating the metadata */
   if (!wp_object_activate_finish (proxy, res, &error)) {
@@ -680,18 +678,6 @@ on_metadata_activated (WpObject * proxy, GAsyncResult * res,
         "Failed to activate metadata for state %s: %s", self->name,
         error->message));
     return;
-  }
-
-  /* Load the state keys into the metadata */
-  g_return_if_fail (self->metadata_props == NULL);
-  self->metadata_props = state_metadata_load (self);
-  it = wp_properties_new_iterator (self->metadata_props);
-  while (wp_iterator_next (it, &v)) {
-    WpPropertiesItem *pi = g_value_get_boxed (&v);
-    const gchar *key = wp_properties_item_get_key (pi);
-    const gchar *value = wp_properties_item_get_value (pi);
-    wp_metadata_set (WP_METADATA (self->metadata), 0, key, NULL, value);
-    g_value_unset (&v);
   }
 
   /* Handle metadata changes */
@@ -711,9 +697,23 @@ wp_state_metadata_activate_execute_step (WpObject * object,
 
   switch (step) {
   case STEP_LOAD: {
+    g_autoptr (WpIterator) it = NULL;
+    g_auto (GValue) v = G_VALUE_INIT;
+
     g_return_if_fail (self->metadata == NULL);
     self->metadata = wp_impl_metadata_new_full (core, self->name,
         wp_properties_new ("wireplumber.state", "true", NULL));
+
+    /* Load the state keys into the metadata before exporting it */
+    g_return_if_fail (self->metadata_props == NULL);
+    self->metadata_props = state_metadata_load (self);
+    it = wp_properties_new_iterator (self->metadata_props);
+    for (; wp_iterator_next (it, &v); g_value_unset (&v)) {
+      WpPropertiesItem *pi = g_value_get_boxed (&v);
+      wp_impl_metadata_set (self->metadata, 0, wp_properties_item_get_key (pi),
+          NULL, wp_properties_item_get_value (pi));
+    }
+
     wp_object_activate_closure (WP_OBJECT (self->metadata),
         WP_OBJECT_FEATURES_ALL, NULL, g_cclosure_new_object (
             (GCallback) on_metadata_activated, G_OBJECT (transition)));
@@ -848,7 +848,7 @@ wp_state_metadata_clear (WpStateMetadata *self)
     return;
 
   g_return_if_fail (self->metadata);
-  wp_metadata_clear (WP_METADATA (self->metadata));
+  wp_impl_metadata_clear (self->metadata);
 }
 
 /*!
@@ -872,7 +872,7 @@ wp_state_metadata_get (WpStateMetadata *self, const gchar *key)
     return NULL;
 
   g_return_val_if_fail (self->metadata, NULL);
-  return wp_metadata_find (WP_METADATA (self->metadata), 0, key, NULL);
+  return wp_impl_metadata_find (self->metadata, 0, key, NULL);
 }
 
 /*!
@@ -900,5 +900,5 @@ wp_state_metadata_set (WpStateMetadata *self, const gchar *key,
     return;
 
   g_return_if_fail (self->metadata);
-  wp_metadata_set (WP_METADATA (self->metadata), 0, key, NULL, value);
+  wp_impl_metadata_set (self->metadata, 0, key, NULL, value);
 }

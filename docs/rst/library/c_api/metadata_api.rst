@@ -12,7 +12,7 @@ PipeWire Metadata
       WpObject -> WpProxy;
       WpProxy -> WpGlobalProxy;
       WpGlobalProxy -> WpMetadata;
-      WpMetadata-> WpImplMetadata;
+      WpProxy -> WpImplMetadata;
    }
 
 .. doxygenstruct:: WpMetadataItem

@@ -34,6 +34,7 @@ wp_test_client_context_load (WpBaseTestFixture * f)
       "    { name = libpipewire-module-protocol-native }"
       "    { name = libpipewire-module-client-node }"
       "    { name = libpipewire-module-adapter }"
+      "    { name = libpipewire-module-metadata }"
       "  ]"
       "}");
 

@@ -59,15 +59,7 @@ typedef enum { /*< flags >*/
 #define WP_TYPE_METADATA (wp_metadata_get_type ())
 
 WP_API
-G_DECLARE_DERIVABLE_TYPE (WpMetadata, wp_metadata, WP, METADATA, WpGlobalProxy)
-
-struct _WpMetadataClass
-{
-  WpGlobalProxyClass parent_class;
-
-  /*< private >*/
-  WP_PADDING(4)
-};
+G_DECLARE_FINAL_TYPE (WpMetadata, wp_metadata, WP, METADATA, WpGlobalProxy)
 
 WP_API
 WpIterator * wp_metadata_new_iterator (WpMetadata * self, guint32 subject);
@@ -90,7 +82,7 @@ void wp_metadata_clear (WpMetadata * self);
 #define WP_TYPE_IMPL_METADATA (wp_impl_metadata_get_type ())
 
 WP_API
-G_DECLARE_FINAL_TYPE (WpImplMetadata, wp_impl_metadata, WP, IMPL_METADATA, WpMetadata)
+G_DECLARE_FINAL_TYPE (WpImplMetadata, wp_impl_metadata, WP, IMPL_METADATA, WpProxy)
 
 WP_API
 WpImplMetadata * wp_impl_metadata_new (WpCore * core);
@@ -98,6 +90,21 @@ WpImplMetadata * wp_impl_metadata_new (WpCore * core);
 WP_API
 WpImplMetadata * wp_impl_metadata_new_full (WpCore * core, const gchar *name,
     WpProperties *properties);
+
+WP_API
+void wp_impl_metadata_set (WpImplMetadata * self, guint32 subject,
+    const gchar * key, const gchar * type, const gchar * value);
+
+WP_API
+void wp_impl_metadata_clear (WpImplMetadata * self);
+
+WP_API
+const gchar * wp_impl_metadata_find (WpImplMetadata * self, guint32 subject,
+    const gchar * key, const gchar ** type);
+
+WP_API
+WpIterator * wp_impl_metadata_new_iterator (WpImplMetadata * self,
+    guint32 subject);
 
 G_END_DECLS
 

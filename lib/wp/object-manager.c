@@ -24,19 +24,11 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-object-manager")
  * be notified when objects that fulfill a certain set of criteria are created
  * or destroyed.
  *
- * There are 4 kinds of objects that can be managed by a
+ * There are 2 kinds of objects that can be managed by a
  * WpObjectManager:
- *   * remote PipeWire global objects that are advertised on the registry;
- *     these are bound locally to subclasses of WpGlobalProxy
- *   * remote PipeWire global objects that are created by calling a remote
- *     factory through the WirePlumber API; these are very similar to other
- *     global objects but it should be noted that the same WpGlobalProxy
- *     instance that created them appears in the WpObjectManager (as soon as
- *     its WP_PROXY_FEATURE_BOUND is enabled)
- *   * local PipeWire objects that are being exported to PipeWire
- *     (WpImplMetadata, WpImplNode, etc); these appear in the
- *     WpObjectManager as soon as they are exported (so, when their
- *     WP_PROXY_FEATURE_BOUND is enabled)
+ *   * PipeWire global objects that are advertised on the registry; these are
+ *     bound locally to subclasses of WpGlobalProxy, also when WirePlumber
+ *     created or exported them (with a remote factory, WpImplMetadata, etc)
  *   * WirePlumber-specific objects, such as plugins, factories and streams
  *
  * To start an object manager, you first need to declare interest in a certain

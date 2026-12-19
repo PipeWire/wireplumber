@@ -1370,6 +1370,55 @@ impl_metadata_new (lua_State *L)
   return m ? 1 : 0;
 }
 
+static int
+impl_metadata_iterate (lua_State *L)
+{
+  WpImplMetadata *metadata = wplua_checkobject (L, 1, WP_TYPE_IMPL_METADATA);
+  lua_Integer subject = luaL_checkinteger (L, 2);
+  WpIterator *it = wp_impl_metadata_new_iterator (metadata, subject);
+  return push_metadata_wpiterator (L, it);
+}
+
+static int
+impl_metadata_find (lua_State *L)
+{
+  WpImplMetadata *metadata = wplua_checkobject (L, 1, WP_TYPE_IMPL_METADATA);
+  lua_Integer subject = luaL_checkinteger (L, 2);
+  const char *key = luaL_checkstring (L, 3), *v = NULL, *t = NULL;
+  v = wp_impl_metadata_find (metadata, subject, key, &t);
+  lua_pushstring (L, v);
+  lua_pushstring (L, t);
+  return 2;
+}
+
+static int
+impl_metadata_set (lua_State *L)
+{
+  WpImplMetadata *metadata = wplua_checkobject (L, 1, WP_TYPE_IMPL_METADATA);
+  lua_Integer subject = luaL_checkinteger (L, 2);
+  const char *key = luaL_opt (L, luaL_checkstring, 3, NULL);
+  const char *type = luaL_opt (L, luaL_checkstring, 4, NULL);
+  const char *value = luaL_opt (L, luaL_checkstring, 5, NULL);
+  wp_impl_metadata_set (metadata, subject, key, type, value);
+  return 0;
+}
+
+static int
+impl_metadata_clear (lua_State *L)
+{
+  WpImplMetadata *metadata = wplua_checkobject (L, 1, WP_TYPE_IMPL_METADATA);
+  wp_impl_metadata_clear (metadata);
+  return 0;
+}
+
+static const luaL_Reg impl_metadata_methods[] = {
+  { "iterate", impl_metadata_iterate },
+  { "find", impl_metadata_find },
+  { "set", impl_metadata_set },
+  { "clear", impl_metadata_clear },
+  { NULL, NULL }
+};
+
 /* Device */
 
 static int
@@ -4694,7 +4743,7 @@ wp_lua_scripting_api_init (lua_State *L)
   wplua_register_type_methods (L, WP_TYPE_METADATA,
       NULL, metadata_methods);
   wplua_register_type_methods (L, WP_TYPE_IMPL_METADATA,
-      impl_metadata_new, NULL);
+      impl_metadata_new, impl_metadata_methods);
   wplua_register_type_methods (L, WP_TYPE_DEVICE,
       device_new, NULL);
   wplua_register_type_methods (L, WP_TYPE_SPA_DEVICE,

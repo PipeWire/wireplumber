@@ -96,6 +96,15 @@ function callback (obj, s, json)
     assert (json:parse() == setting_value:parse())
     assert (setting_value:parse() == Settings.get (s):parse())
 
+    -- test #4, once the change of test #3 comes back
+    setting = "test-setting-string"
+    setting_value = Json.String ("lets not blabber")
+    callback = false
+
+    finish_activation = true
+    assert (Settings.set(setting, setting_value))
+    return
+
   elseif (json:is_string()) then
     assert (s == setting)
     callback = true
@@ -133,16 +142,6 @@ metadata_om:connect("objects-changed", function (om)
   callback = false
 
   assert (Settings.set(setting, setting_value))
-  assert (callback)
-
-  -- test #4
-  setting = "test-setting-string"
-  setting_value = Json.String ("lets not blabber")
-  callback = false
-
-  finish_activation = true
-  assert (Settings.set(setting, setting_value))
-  assert (callback)
 
 end)
 

@@ -118,23 +118,50 @@ set_metadata_items (WpMetadata * m, WpProperties * props)
   }
 }
 
+/* returns the global of an exported metadata, to access its values */
+static WpMetadata *
+lookup_global_metadata (TestSettingsFixture *self, WpImplMetadata * impl)
+{
+  g_autoptr (WpObjectManager) om = wp_object_manager_new (self->base.core);
+
+  wp_object_manager_add_interest (om, WP_TYPE_METADATA,
+      WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "object.id", "=u",
+      wp_proxy_get_bound_id (WP_PROXY (impl)), NULL);
+  wp_object_manager_request_object_features (om, WP_TYPE_METADATA,
+      WP_OBJECT_FEATURES_ALL);
+  test_ensure_object_manager_is_installed (om, self->base.loop);
+  while (wp_object_manager_get_n_objects (om) < 1)
+    g_main_context_iteration (self->base.context, TRUE);
+
+  return wp_object_manager_lookup (om, WP_TYPE_METADATA, NULL);
+}
+
 static void
 test_metadata_setup (TestSettingsFixture *self, gconstpointer user_data)
 {
   test_parsing_setup (self, user_data);
 
+  g_assert_true (test_core_load_component (&self->base, "client-context",
+      "built-in", NULL, NULL));
+
   self->metadata = wp_impl_metadata_new_full (self->base.core, "sm-settings",
       NULL);
   test_object_activate (&self->base, WP_OBJECT (self->metadata),
       WP_OBJECT_FEATURES_ALL);
-  set_metadata_items (WP_METADATA (self->metadata), self->loaded_settings);
+  {
+    g_autoptr (WpMetadata) m = lookup_global_metadata (self, self->metadata);
+    set_metadata_items (m, self->loaded_settings);
+  }
 
   self->metadata_schema = wp_impl_metadata_new_full (self->base.core,
       WP_SETTINGS_SCHEMA_METADATA_NAME_PREFIX "sm-settings", NULL);
   test_object_activate (&self->base, WP_OBJECT (self->metadata_schema),
       WP_OBJECT_FEATURES_ALL);
-  set_metadata_items (WP_METADATA (self->metadata_schema),
-      self->loaded_schema);
+  {
+    g_autoptr (WpMetadata) m =
+        lookup_global_metadata (self, self->metadata_schema);
+    set_metadata_items (m, self->loaded_schema);
+  }
 
   self->metadata_persistent = wp_impl_metadata_new_full (self->base.core,
       WP_SETTINGS_PERSISTENT_METADATA_NAME_PREFIX "sm-settings", NULL);
@@ -961,9 +988,30 @@ wp_settings_changed_callback (WpSettings *s, const gchar *key,
 }
 
 static void
+on_global_metadata_changed (WpMetadata *m, guint32 subject, const gchar *key,
+    const gchar *type, const gchar *value, gpointer data)
+{
+  *(gboolean *) data = TRUE;
+}
+
+/* the WpSettings callbacks run when the change comes back from PipeWire */
+static void
+wait_for_settings_change (TestSettingsFixture *self, WpMetadata *m)
+{
+  gboolean changed = FALSE;
+  gulong id = g_signal_connect (m, "changed",
+      G_CALLBACK (on_global_metadata_changed), &changed);
+
+  while (!changed)
+    g_main_context_iteration (self->base.context, TRUE);
+  g_signal_handler_disconnect (m, id);
+}
+
+static void
 test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
 {
   WpSettings *s = self->settings;
+  g_autoptr (WpMetadata) m = lookup_global_metadata (self, self->metadata);
   g_autoptr (WpSpaJson) json = NULL;
   guintptr sub_id;
 
@@ -977,6 +1025,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -987,6 +1036,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     wp_settings_set (s, self->triggered_setting, json);
+    wait_for_settings_change (self, m);
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1001,6 +1051,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1011,6 +1062,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1025,6 +1077,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1035,6 +1088,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1049,6 +1103,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1059,6 +1114,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1074,6 +1130,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1084,6 +1141,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1102,6 +1160,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1114,6 +1173,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
     g_assert_true (wp_settings_set (s, self->triggered_setting, json));
+    wait_for_settings_change (self, m);
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }

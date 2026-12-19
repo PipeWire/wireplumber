@@ -68,8 +68,17 @@ asking a PipeWire factory to make one.
    existence.
 
    The returned object must be activated before it appears in the graph; see
-   :ref:`lua_object_api`. It supports the same methods as a metadata proxy;
-   see `PipeWire Metadata`_ below.
+   :ref:`lua_object_api`. It is exported on the connection of the client
+   context if the ``support.client-context`` component is loaded; otherwise,
+   a metadata proxy of the same core to it never finishes activating.
+
+   It has the ``iterate``, ``find`` and ``set`` methods and the ``changed``
+   signal of a metadata proxy (see `PipeWire Metadata`_ below), plus
+   ``clear (self)``, which removes all its values. Values set before
+   activating it become its initial values.
+
+   Other clients see its changes through a metadata proxy of its global, once
+   the PipeWire server sends them back.
 
    :param string name: the name of the metadata object
    :param properties: *(optional)* a table or
@@ -354,9 +363,8 @@ contain the following methods:
    removes all the metadata associated with *subject*.
 
    Note that this only takes effect if the client has the "m" permission on
-   *subject*; see :func:`Client.update_permissions`. On a metadata proxy, the
-   change is also not visible to :func:`Metadata.find` until the next
-   round-trip with the PipeWire server.
+   *subject*; see :func:`Client.update_permissions`. The change is visible to
+   :func:`Metadata.find` right away, before the PipeWire server applies it.
 
    :param self: the proxy
    :param integer subject: the subject id

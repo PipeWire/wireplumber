@@ -471,6 +471,7 @@ load_components (ScriptRunnerFixture *f, gconstpointer argv)
 
   load_component (f, "libwireplumber-module-lua-scripting", "module");
 
+  load_component (f, "client-context", "built-in");
   load_component (f, "libwireplumber-module-settings", "module");
   load_component (f, "settings-instance", "built-in");
   load_component (f, "stream-manager", "built-in");

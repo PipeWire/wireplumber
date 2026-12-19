@@ -11,6 +11,8 @@
 #include "log.h"
 #include "error.h"
 #include "wpenums.h"
+#include "private/context.h"
+#include "private/proxy.h"
 
 #include <errno.h>
 #include <pipewire/impl.h>
@@ -132,31 +134,30 @@ clear_items (struct pw_array * metadata)
   pw_array_reset (metadata);
 }
 
-typedef struct _WpMetadataPrivate WpMetadataPrivate;
-struct _WpMetadataPrivate
+struct _WpMetadata
 {
+  WpGlobalProxy parent;
+
   struct pw_metadata *iface;
   struct spa_hook listener;
   struct pw_array metadata;
-  gboolean remove_listener;
+  gboolean listener_added;
 };
 
-G_DEFINE_TYPE_WITH_PRIVATE (WpMetadata, wp_metadata, WP_TYPE_GLOBAL_PROXY)
+G_DEFINE_TYPE (WpMetadata, wp_metadata, WP_TYPE_GLOBAL_PROXY)
 
 static void
 wp_metadata_init (WpMetadata * self)
 {
-  WpMetadataPrivate *priv = wp_metadata_get_instance_private (self);
-  pw_array_init (&priv->metadata, 4096);
+  pw_array_init (&self->metadata, 4096);
 }
 
 static void
 wp_metadata_finalize (GObject * object)
 {
-  WpMetadataPrivate *priv =
-      wp_metadata_get_instance_private (WP_METADATA (object));
+  WpMetadata *self = WP_METADATA (object);
 
-  pw_array_clear (&priv->metadata);
+  pw_array_clear (&self->metadata);
 
   G_OBJECT_CLASS (wp_metadata_parent_class)->finalize (object);
 }
@@ -197,6 +198,11 @@ wp_metadata_activate_execute_step (WpObject * object,
   case STEP_CACHE:
     /* just wait for initial_sync_done() */
     break;
+  case STEP_BIND:
+    /* PipeWire never completes the bind on the exporting connection */
+    wp_info_object (object, "binding; this completes only if the metadata is "
+        "exported by another process or connection");
+    G_GNUC_FALLTHROUGH;
   default:
     WP_OBJECT_CLASS (wp_metadata_parent_class)->
         activate_execute_step (object, transition, step, missing);
@@ -209,12 +215,10 @@ metadata_event_property (void *object, uint32_t subject, const char *key,
     const char *type, const char *value)
 {
   WpMetadata *self = WP_METADATA (object);
-  WpMetadataPrivate *priv =
-      wp_metadata_get_instance_private (WP_METADATA (self));
   struct item *item = NULL;
 
   if (key == NULL) {
-    if (clear_subject (&priv->metadata, subject) > 0) {
+    if (clear_subject (&self->metadata, subject) > 0) {
       wp_debug_object (self, "remove id:%d", subject);
       g_signal_emit (self, signals[SIGNAL_CHANGED], 0, subject, NULL, NULL,
           NULL);
@@ -222,11 +226,11 @@ metadata_event_property (void *object, uint32_t subject, const char *key,
     return 0;
   }
 
-  item = find_item (&priv->metadata, subject, key);
+  item = find_item (&self->metadata, subject, key);
   if (item == NULL) {
     if (value == NULL)
       return 0;
-    item = pw_array_add (&priv->metadata, sizeof (*item));
+    item = pw_array_add (&self->metadata, sizeof (*item));
     if (item == NULL)
       return -errno;
   } else {
@@ -241,7 +245,7 @@ metadata_event_property (void *object, uint32_t subject, const char *key,
         subject, key, type, value);
   } else {
     type = NULL;
-    pw_array_remove (&priv->metadata, item);
+    pw_array_remove (&self->metadata, item);
     wp_debug_object (self, "remove id:%d key:%s", subject, key);
   }
 
@@ -258,8 +262,11 @@ static void
 initial_sync_done (WpConnection * connection, GAsyncResult * res, WpMetadata * self)
 {
   g_autoptr (GError) error = NULL;
+
   if (wp_connection_sync_finish (connection, res, &error) < 0) {
-    wp_warning_object (self, "core sync error: %s", error->message);
+    /* aborting can drop the last reference to self, but the closure from
+       g_cclosure_new_object() keeps self alive until this function returns */
+    wp_object_abort_activation (WP_OBJECT (self), g_steal_pointer (&error));
     return;
   }
 
@@ -270,13 +277,16 @@ static void
 wp_metadata_pw_proxy_created (WpProxy * proxy, struct pw_proxy * pw_proxy)
 {
   WpMetadata *self = WP_METADATA (proxy);
-  WpMetadataPrivate *priv = wp_metadata_get_instance_private (self);
   g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
 
-  priv->iface = (struct pw_metadata *) pw_proxy;
-  pw_metadata_add_listener (priv->iface, &priv->listener,
+  self->iface = (struct pw_metadata *) pw_proxy;
+
+  /* Add listener */
+  pw_metadata_add_listener (self->iface, &self->listener,
       &metadata_events, self);
-  priv->remove_listener = TRUE;
+  self->listener_added = TRUE;
+
+  /* Sync to make sure all the initial values have arrived */
   wp_connection_sync_closure (wp_core_get_connection (core), NULL,
       g_cclosure_new_object ((GCallback) initial_sync_done, G_OBJECT (self)));
 }
@@ -285,13 +295,15 @@ static void
 wp_metadata_pw_proxy_destroyed (WpProxy * proxy)
 {
   WpMetadata *self = WP_METADATA (proxy);
-  WpMetadataPrivate *priv = wp_metadata_get_instance_private (self);
 
-  if (priv->remove_listener) {
-    spa_hook_remove (&priv->listener);
-    priv->remove_listener = FALSE;
+  /* Remove listener and clear items */
+  if (self->listener_added) {
+    spa_hook_remove (&self->listener);
+    self->listener_added = FALSE;
   }
-  clear_items (&priv->metadata);
+  clear_items (&self->metadata);
+
+  /* Remove DATA feature */
   wp_object_update_features (WP_OBJECT (self), 0, WP_METADATA_FEATURE_DATA);
 
   WP_PROXY_CLASS (wp_metadata_parent_class)->pw_proxy_destroyed (proxy);
@@ -327,7 +339,7 @@ wp_metadata_class_init (WpMetadataClass * klass)
  */
 struct _WpMetadataItem
 {
-  WpMetadata *metadata;
+  WpProxy *metadata;
   guint32 subject;
   const gchar *key;
   const gchar *type;
@@ -338,7 +350,7 @@ G_DEFINE_BOXED_TYPE (WpMetadataItem, wp_metadata_item,
     wp_metadata_item_ref, wp_metadata_item_unref)
 
 static WpMetadataItem *
-wp_metadata_item_new (WpMetadata *metadata, guint32 subject, const gchar *key,
+wp_metadata_item_new (WpProxy *metadata, guint32 subject, const gchar *key,
     const gchar *type, const gchar *value)
 {
   WpMetadataItem *self = g_rc_box_new0 (WpMetadataItem);
@@ -445,7 +457,8 @@ wp_metadata_item_get_value (WpMetadataItem * self)
 
 struct metadata_iterator_data
 {
-  WpMetadata *metadata;
+  WpProxy *metadata;
+  struct pw_array *array;
   const struct item *item;
   guint32 subject;
 };
@@ -454,25 +467,21 @@ static void
 metadata_iterator_reset (WpIterator *it)
 {
   struct metadata_iterator_data *it_data = wp_iterator_get_user_data (it);
-  WpMetadataPrivate *priv =
-      wp_metadata_get_instance_private (it_data->metadata);
 
-  it_data->item = pw_array_first (&priv->metadata);
+  it_data->item = pw_array_first (it_data->array);
 }
 
 static gboolean
 metadata_iterator_next (WpIterator *it, GValue *item)
 {
   struct metadata_iterator_data *it_data = wp_iterator_get_user_data (it);
-  WpMetadataPrivate *priv =
-      wp_metadata_get_instance_private (it_data->metadata);
 
-  while (pw_array_check (&priv->metadata, it_data->item)) {
+  while (pw_array_check (it_data->array, it_data->item)) {
     if ((it_data->subject == PW_ID_ANY ||
             it_data->subject == it_data->item->subject)) {
-      g_autoptr (WpMetadataItem) mi = wp_metadata_item_new (it_data->metadata,
-          it_data->item->subject, it_data->item->key, it_data->item->type,
-          it_data->item->value);
+      g_autoptr (WpMetadataItem) mi = NULL;
+      mi = wp_metadata_item_new (it_data->metadata, it_data->item->subject,
+          it_data->item->key, it_data->item->type, it_data->item->value);
       g_value_init (item, WP_TYPE_METADATA_ITEM);
       g_value_take_boxed (item, g_steal_pointer (&mi));
       it_data->item++;
@@ -488,15 +497,14 @@ metadata_iterator_fold (WpIterator *it, WpIteratorFoldFunc func, GValue *ret,
     gpointer data)
 {
   struct metadata_iterator_data *it_data = wp_iterator_get_user_data (it);
-  WpMetadataPrivate *priv =
-      wp_metadata_get_instance_private (it_data->metadata);
   const struct item *i;
 
-  pw_array_for_each (i, &priv->metadata) {
+  pw_array_for_each (i, it_data->array) {
     if (it_data->subject == PW_ID_ANY || it_data->subject == i->subject) {
       g_auto (GValue) item = G_VALUE_INIT;
-      g_autoptr (WpMetadataItem) mi = wp_metadata_item_new (it_data->metadata,
-          i->subject, i->key, i->type, i->value);
+      g_autoptr (WpMetadataItem) mi = NULL;
+      mi = wp_metadata_item_new (it_data->metadata, i->subject, i->key,
+          i->type, i->value);
       g_value_init (&item, WP_TYPE_METADATA_ITEM);
       g_value_take_boxed (&item, g_steal_pointer (&mi));
       if (!func (&item, ret, data))
@@ -521,6 +529,32 @@ static const WpIteratorMethods metadata_iterator_methods = {
   .finalize = metadata_iterator_finalize,
 };
 
+static WpIterator *
+metadata_iterator_new (WpProxy * metadata, struct pw_array * array,
+    guint32 subject)
+{
+  WpIterator *it = wp_iterator_new (&metadata_iterator_methods,
+      sizeof (struct metadata_iterator_data));
+  struct metadata_iterator_data *it_data = wp_iterator_get_user_data (it);
+
+  it_data->metadata = g_object_ref (metadata);
+  it_data->array = array;
+  it_data->item = pw_array_first (array);
+  it_data->subject = subject;
+  return it;
+}
+
+static const gchar *
+metadata_find (struct pw_array * array, guint32 subject, const gchar * key,
+    const gchar ** type)
+{
+  struct item *item = find_item (array, subject, key);
+
+  if (type)
+    *type = item ? item->type : NULL;
+  return item ? item->value : NULL;
+}
+
 /*!
  * \brief Iterates over metadata items that matches the given \a subject.
  *
@@ -540,20 +574,9 @@ static const WpIteratorMethods metadata_iterator_methods = {
 WpIterator *
 wp_metadata_new_iterator (WpMetadata * self, guint32 subject)
 {
-  WpMetadataPrivate *priv;
-  g_autoptr (WpIterator) it = NULL;
-  struct metadata_iterator_data *it_data;
-
   g_return_val_if_fail (self != NULL, NULL);
-  priv = wp_metadata_get_instance_private (self);
 
-  it = wp_iterator_new (&metadata_iterator_methods,
-      sizeof (struct metadata_iterator_data));
-  it_data = wp_iterator_get_user_data (it);
-  it_data->metadata = g_object_ref (self);
-  it_data->item = pw_array_first (&priv->metadata);
-  it_data->subject = subject;
-  return g_steal_pointer (&it);
+  return metadata_iterator_new (WP_PROXY (self), &self->metadata, subject);
 }
 
 /*!
@@ -605,8 +628,7 @@ void
 wp_metadata_set (WpMetadata * self, guint32 subject,
     const gchar * key, const gchar * type, const gchar * value)
 {
-  WpMetadataPrivate *priv = wp_metadata_get_instance_private (self);
-  pw_metadata_set_property (priv->iface, subject, key, type, value);
+  pw_metadata_set_property (self->iface, subject, key, type, value);
 }
 
 /*!
@@ -617,27 +639,66 @@ wp_metadata_set (WpMetadata * self, guint32 subject,
 void
 wp_metadata_clear (WpMetadata * self)
 {
-  WpMetadataPrivate *priv = wp_metadata_get_instance_private (self);
-  pw_metadata_clear (priv->iface);
+  pw_metadata_clear (self->iface);
 }
 
 /*!
  * \struct WpImplMetadata
- * Implementation of the metadata object.
+ * Implementation of a metadata object.
  *
- * Activate this object with at least WP_PROXY_FEATURE_BOUND to export it to
- * PipeWire.
+ * Activate this object with WP_PROXY_FEATURE_BOUND to export it to PipeWire.
+ * Its owner changes and reads its values with the wp_impl_metadata_*()
+ * functions; other clients use the WpMetadata of its global.
+ *
+ * It is exported on the connection of the client context if the
+ * "client-context" component is loaded, or else on the connection of the
+ * core, which then cannot bind it: a WpMetadata of the core for this metadata
+ * never finishes activating.
+ *
+ * \gsignals
+ *
+ * \par changed
+ * \parblock
+ * \code
+ * void
+ * changed_callback (WpImplMetadata * self,
+ *                   guint subject,
+ *                   gchar * key,
+ *                   gchar * type,
+ *                   gchar * value,
+ *                   gpointer user_data)
+ * \endcode
+ * Emitted when a value changes, by the owner or by another client
+ *
+ * Parameters:
+ * - `subject` - the subject id of the change
+ * - `key` - the key, or NULL if all the keys of `subject` are removed
+ * - `type` - the type of the value
+ * - `value` - the value, or NULL if `key` is removed
+ *
+ * Flags: G_SIGNAL_RUN_LAST
+ * \endparblock
  */
 struct _WpImplMetadata
 {
-  WpMetadata parent;
+  WpProxy parent;
 
+  /* Props */
   gchar *name;
   WpProperties *properties;
 
   struct pw_impl_metadata *impl;
-  struct spa_hook listener;
+  struct spa_hook impl_listener;
+  struct pw_array metadata;   /* the values, only used on the main thread */
+  struct pw_array stored;     /* the values of impl, under the loop lock */
 };
+
+enum {
+  IMPL_SIGNAL_CHANGED,
+  IMPL_N_SIGNALS,
+};
+
+static guint32 impl_signals[IMPL_N_SIGNALS] = {0};
 
 enum {
   PROP_0,
@@ -648,57 +709,214 @@ enum {
 
 static GParamSpec *properties[N_PROPS] = { NULL, };
 
-G_DEFINE_TYPE (WpImplMetadata, wp_impl_metadata, WP_TYPE_METADATA)
+G_DEFINE_TYPE (WpImplMetadata, wp_impl_metadata, WP_TYPE_PROXY)
 
 static void
 wp_impl_metadata_init (WpImplMetadata * self)
 {
+  pw_array_init (&self->metadata, 4096);
+  pw_array_init (&self->stored, 4096);
 }
 
-static const struct pw_impl_metadata_events impl_metadata_events = {
-  PW_VERSION_IMPL_METADATA_EVENTS,
-  .property = metadata_event_property,
+/* stores a change in values; returns TRUE if they changed */
+static gboolean
+store_property (struct pw_array * values, guint32 subject, const gchar * key,
+    const gchar * type, const gchar * value)
+{
+  struct item *item;
+
+  if (!key)
+    return clear_subject (values, subject) > 0;
+
+  item = find_item (values, subject, key);
+  if (!value) {
+    if (!item)
+      return FALSE;
+    clear_item (item);
+    pw_array_remove (values, item);
+    return TRUE;
+  }
+
+  if (!type)
+    type = "string";
+  if (item) {
+    if (g_str_equal (item->type, type) && g_str_equal (item->value, value))
+      return FALSE;
+    clear_item (item);
+  } else {
+    item = pw_array_add (values, sizeof (*item));
+    g_return_val_if_fail (item, FALSE);
+  }
+  set_item (item, subject, key, type, value);
+  return TRUE;
+}
+
+/* updates a key of the values of the main thread from the stored ones and
+   notifies it if it changed */
+static void
+sync_key (WpImplMetadata * self, guint32 subject, const gchar * key)
+{
+  g_autofree gchar *type = NULL;
+  g_autofree gchar *value = NULL;
+  struct item *item;
+
+  wp_proxy_lock (WP_PROXY (self));
+  item = find_item (&self->stored, subject, key);
+  if (item) {
+    type = g_strdup (item->type);
+    value = g_strdup (item->value);
+  }
+  wp_proxy_unlock (WP_PROXY (self));
+
+  if (store_property (&self->metadata, subject, key, type, value))
+    g_signal_emit (self, impl_signals[IMPL_SIGNAL_CHANGED], 0, subject, key,
+        type, value);
+}
+
+/* removes the keys of a subject that are no longer stored, notifying the
+   subject as removed if none is left */
+static void
+sync_subject (WpImplMetadata * self, guint32 subject)
+{
+  g_autoptr (GPtrArray) keys = g_ptr_array_new_with_free_func (g_free);
+  gboolean empty;
+  struct item *item;
+
+  wp_proxy_lock (WP_PROXY (self));
+  empty = !find_item (&self->stored, subject, NULL);
+  pw_array_for_each (item, &self->metadata) {
+    if (item->subject == subject)
+      g_ptr_array_add (keys, g_strdup (item->key));
+  }
+  wp_proxy_unlock (WP_PROXY (self));
+
+  if (empty) {
+    if (clear_subject (&self->metadata, subject) > 0)
+      g_signal_emit (self, impl_signals[IMPL_SIGNAL_CHANGED], 0, subject,
+          NULL, NULL, NULL);
+    return;
+  }
+  for (guint i = 0; i < keys->len; i++)
+    sync_key (self, subject, g_ptr_array_index (keys, i));
+}
+
+static void
+sync_values (WpImplMetadata * self, guint32 subject, const gchar * key)
+{
+  if (key)
+    sync_key (self, subject, key);
+  else
+    sync_subject (self, subject);
+}
+
+/* a change of another client, passed to the main thread */
+typedef struct _ImplEvent ImplEvent;
+struct _ImplEvent
+{
+  WpImplMetadata *self;
+  guint32 subject;
+  gchar *key;
 };
 
 static void
-wp_impl_metadata_constructed (GObject *object)
+impl_event_sync (ImplEvent * e)
+{
+  sync_values (e->self, e->subject, e->key);
+}
+
+static void
+impl_event_free (ImplEvent * e)
+{
+  g_clear_object (&e->self);
+  g_free (e->key);
+  g_slice_free (ImplEvent, e);
+}
+
+/* called with the loop lock held for every change of impl; stored follows
+   impl in order, and the values of the main thread are synced from it later,
+   as it may have changed again by then */
+static int
+impl_event_property (void *data, uint32_t subject, const char *key,
+    const char *type, const char *value)
+{
+  WpImplMetadata *self = WP_IMPL_METADATA (data);
+  WpClientContext *ctx = wp_proxy_get_client_context (WP_PROXY (self));
+
+  store_property (&self->stored, subject, key, type, value);
+
+  if (ctx && wp_client_context_in_thread (ctx)) {
+    /* a change of another client */
+    ImplEvent *e = g_slice_new0 (ImplEvent);
+    e->self = g_object_ref (self);
+    e->subject = subject;
+    e->key = g_strdup (key);
+    wp_client_context_queue_in_main (ctx, (WpClientContextFunc) impl_event_sync,
+        e, (GDestroyNotify) impl_event_free);
+  } else if (!ctx) {
+    /* without a client context, all the changes come on the main thread */
+    sync_values (self, subject, key);
+  }
+  /* else it is our change, synced by impl_metadata_change() once unlocked */
+  return 0;
+}
+
+static const struct pw_impl_metadata_events impl_events = {
+  PW_VERSION_IMPL_METADATA_EVENTS,
+  .property = impl_event_property,
+};
+
+static void
+wp_impl_metadata_constructed (GObject * object)
 {
   WpImplMetadata *self = WP_IMPL_METADATA (object);
-  WpMetadataPrivate *priv =
-      wp_metadata_get_instance_private (WP_METADATA (self));
-  g_autoptr (WpCore) core = NULL;
-  WpMainContext *wp_ctx = NULL;
-  struct pw_context *pw_context;
-  struct pw_properties *props = NULL;
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
+  WpClientContext *ctx = wp_proxy_get_client_context (WP_PROXY (self));
+  struct pw_properties *props = self->properties ?
+      wp_properties_to_pw_properties (self->properties) : NULL;
 
-  core = wp_object_get_core (WP_OBJECT (self));
-  g_return_if_fail (core);
-  wp_ctx = wp_core_get_main_context (core);
-  pw_context = wp_context_get_pw_context (WP_CONTEXT (wp_ctx));
-  g_return_if_fail (pw_context);
+  /* the metadata runs on the loop thread of the client context, if any */
+  wp_proxy_lock (WP_PROXY (self));
+  self->impl = pw_context_create_metadata (
+      wp_context_get_pw_context (ctx ? WP_CONTEXT (ctx) :
+          WP_CONTEXT (wp_core_get_main_context (core))),
+      self->name, props, 0);
+  if (self->impl)
+    pw_impl_metadata_add_listener (self->impl, &self->impl_listener,
+        &impl_events, self);
+  wp_proxy_unlock (WP_PROXY (self));
 
-  if (self->properties)
-    props = wp_properties_to_pw_properties (self->properties);
+  g_warn_if_fail (self->impl);
 
-  self->impl = pw_context_create_metadata (pw_context, self->name, props , 0);
-  g_return_if_fail (self->impl);
-  priv->iface = pw_impl_metadata_get_implementation (self->impl);
-  g_return_if_fail (priv->iface);
-
-  pw_impl_metadata_add_listener (self->impl, &self->listener,
-      &impl_metadata_events, self);
-
-  wp_object_update_features (WP_OBJECT (self), WP_METADATA_FEATURE_DATA, 0);
   G_OBJECT_CLASS (wp_impl_metadata_parent_class)->constructed (object);
+}
+
+static void
+wp_impl_metadata_destroy_impl (gpointer data)
+{
+  WpImplMetadata *self = WP_IMPL_METADATA (data);
+  if (self->impl)
+    spa_hook_remove (&self->impl_listener);
+  g_clear_pointer (&self->impl, pw_impl_metadata_destroy);
 }
 
 static void
 wp_impl_metadata_finalize (GObject * object)
 {
   WpImplMetadata *self = WP_IMPL_METADATA (object);
+  WpClientContext *ctx = wp_proxy_get_client_context (WP_PROXY (self));
 
-  spa_hook_remove (&self->listener);
-  g_clear_pointer (&self->impl, pw_impl_metadata_destroy);
+  if (ctx)
+    wp_client_context_run_in_thread_sync (ctx, wp_impl_metadata_destroy_impl,
+        self);
+  else
+    wp_impl_metadata_destroy_impl (self);
+
+  clear_items (&self->metadata);
+  pw_array_clear (&self->metadata);
+  clear_items (&self->stored);
+  pw_array_clear (&self->stored);
+
+  /* Props */
   g_clear_pointer (&self->properties, wp_properties_unref);
   g_clear_pointer (&self->name, g_free);
 
@@ -745,25 +963,49 @@ wp_impl_metadata_get_property (GObject * object, guint property_id,
   }
 }
 
+static WpObjectFeatures
+wp_impl_metadata_get_supported_features (WpObject * object)
+{
+  return WP_PROXY_FEATURE_BOUND;
+}
+
+enum {
+  STEP_EXPORT = WP_TRANSITION_STEP_CUSTOM_START,
+};
+
+static guint
+wp_impl_metadata_activate_get_next_step (WpObject * object,
+    WpFeatureActivationTransition * transition, guint step,
+    WpObjectFeatures missing)
+{
+  g_return_val_if_fail (missing == WP_PROXY_FEATURE_BOUND,
+      WP_TRANSITION_STEP_ERROR);
+
+  return STEP_EXPORT;
+}
+
 static void
 wp_impl_metadata_activate_execute_step (WpObject * object,
     WpFeatureActivationTransition * transition, guint step,
     WpObjectFeatures missing)
 {
   WpImplMetadata *self = WP_IMPL_METADATA (object);
-  WpMetadataPrivate *priv =
-      wp_metadata_get_instance_private (WP_METADATA (self));
 
   switch (step) {
-  case STEP_BIND: {
+  case STEP_EXPORT: {
     g_autoptr (WpCore) core = wp_object_get_core (object);
-    struct pw_core *pw_core =
-        wp_connection_get_pw_core (wp_core_get_connection (core));
-    const struct pw_properties *props = NULL;
+    struct pw_core *pw_core;
     struct pw_proxy *proxy;
     gint err;
 
-    /* no pw_core -> we are not connected */
+    if (!self->impl) {
+      wp_transition_return_error (WP_TRANSITION (transition), g_error_new (
+              WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
+              "failed to create metadata"));
+      return;
+    }
+
+    pw_core = core ? wp_proxy_get_export_pw_core (WP_PROXY (self), core) : NULL;
     if (!pw_core) {
       wp_transition_return_error (WP_TRANSITION (transition), g_error_new (
               WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
@@ -772,30 +1014,28 @@ wp_impl_metadata_activate_execute_step (WpObject * object,
       return;
     }
 
-    props = pw_impl_metadata_get_properties (self->impl);
-    proxy = pw_core_export (pw_core, PW_TYPE_INTERFACE_Metadata, &props->dict,
-        priv->iface, 0);
+    /* export and start listening in one locked section, so that the loop
+       thread cannot deliver the "bound" event before we are listening */
+    wp_proxy_lock (WP_PROXY (self));
+    proxy = pw_core_export (pw_core, PW_TYPE_INTERFACE_Metadata,
+        &pw_impl_metadata_get_properties (self->impl)->dict,
+        pw_impl_metadata_get_implementation (self->impl), 0);
     err = errno;
+    if (proxy)
+      wp_proxy_set_pw_proxy (WP_PROXY (self), proxy);
+    wp_proxy_unlock (WP_PROXY (self));
 
     /* without a proxy, "bound" never comes and the transition would hang */
-    if (!proxy) {
+    if (!proxy)
       wp_transition_return_error (WP_TRANSITION (transition),
           g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
               "failed to export metadata: %s", g_strerror (err)));
-      return;
-    }
-
-    wp_proxy_set_pw_proxy (WP_PROXY (self), proxy);
     break;
   }
-  case STEP_CACHE:
-    /* never reached because WP_METADATA_FEATURE_DATA is always enabled */
-    g_assert_not_reached ();
+  case WP_TRANSITION_STEP_ERROR:
     break;
   default:
-    WP_OBJECT_CLASS (wp_impl_metadata_parent_class)->
-        activate_execute_step (object, transition, step, missing);
-    break;
+    g_assert_not_reached ();
   }
 }
 
@@ -811,11 +1051,15 @@ wp_impl_metadata_class_init (WpImplMetadataClass * klass)
   object_class->set_property = wp_impl_metadata_set_property;
   object_class->get_property = wp_impl_metadata_get_property;
 
+  wpobject_class->get_supported_features =
+      wp_impl_metadata_get_supported_features;
+  wpobject_class->activate_get_next_step =
+      wp_impl_metadata_activate_get_next_step;
   wpobject_class->activate_execute_step =
       wp_impl_metadata_activate_execute_step;
 
-  /* disable adding a listener for events */
-  proxy_class->pw_proxy_created = NULL;
+  proxy_class->pw_iface_type = PW_TYPE_INTERFACE_Metadata;
+  proxy_class->pw_iface_version = PW_VERSION_METADATA;
 
   properties[PROP_NAME] = g_param_spec_string ("name", "name", "The metadata name", "",
       G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
@@ -825,6 +1069,10 @@ wp_impl_metadata_class_init (WpImplMetadataClass * klass)
       G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
 
   g_object_class_install_properties (object_class, N_PROPS, properties);
+
+  impl_signals[IMPL_SIGNAL_CHANGED] = g_signal_new ("changed",
+      G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+      G_TYPE_NONE, 4, G_TYPE_UINT, G_TYPE_STRING, G_TYPE_STRING, G_TYPE_STRING);
 }
 
 /*!
@@ -853,12 +1101,123 @@ wp_impl_metadata_new_full (WpCore * core, const gchar *name,
     WpProperties *properties)
 {
   g_autoptr (WpProperties) props = properties;
+  g_autoptr (WpClientContext) ctx = NULL;
 
   g_return_val_if_fail (WP_IS_CORE (core), NULL);
 
+  ctx = wp_client_context_find (core);
   return g_object_new (WP_TYPE_IMPL_METADATA,
       "core", core,
+      "client-context", ctx,
       "name", name,
       "properties", props,
       NULL);
+}
+
+/* runs a change on impl and syncs the values of the main thread with it */
+static void
+impl_metadata_change (WpImplMetadata * self, guint32 subject,
+    const gchar * key, const gchar * type, const gchar * value, gboolean clear)
+{
+  g_autoptr (GArray) subjects = g_array_new (FALSE, FALSE, sizeof (guint32));
+  struct item *item;
+
+  g_return_if_fail (self->impl);
+
+  if (clear) {
+    pw_array_for_each (item, &self->metadata)
+      g_array_append_val (subjects, item->subject);
+  } else {
+    g_array_append_val (subjects, subject);
+  }
+
+  wp_proxy_lock (WP_PROXY (self));
+  if (clear)
+    pw_metadata_clear (pw_impl_metadata_get_implementation (self->impl));
+  else
+    pw_impl_metadata_set_property (self->impl, subject, key, type, value);
+  wp_proxy_unlock (WP_PROXY (self));
+
+  for (guint i = 0; i < subjects->len; i++)
+    sync_values (self, g_array_index (subjects, guint32, i),
+        clear ? NULL : key);
+}
+
+/*!
+ * \brief Sets the metadata associated with the given \a subject and \a key.
+ * Use NULL as a value to unset the given \a key and use NULL in both \a key
+ * and \a value to remove all metadata associated with the given \a subject.
+ *
+ * The change is stored right away. The values set before the metadata is
+ * exported are its initial values.
+ *
+ * \ingroup wpmetadata
+ * \param self the metadata implementation
+ * \param subject the subject id for which this metadata property is being set
+ * \param key (nullable): the key to set, or NULL to remove all metadata for
+ *   \a subject
+ * \param type (nullable): the type of the value; NULL is synonymous to "string"
+ * \param value (nullable): the value to set, or NULL to unset the given \a key
+ * \since 0.6.0
+ */
+void
+wp_impl_metadata_set (WpImplMetadata * self, guint32 subject,
+    const gchar * key, const gchar * type, const gchar * value)
+{
+  g_return_if_fail (WP_IS_IMPL_METADATA (self));
+
+  impl_metadata_change (self, subject, key, type, value, FALSE);
+}
+
+/*!
+ * \brief Removes all the metadata
+ * \ingroup wpmetadata
+ * \param self the metadata implementation
+ * \since 0.6.0
+ */
+void
+wp_impl_metadata_clear (WpImplMetadata * self)
+{
+  g_return_if_fail (WP_IS_IMPL_METADATA (self));
+
+  impl_metadata_change (self, 0, NULL, NULL, NULL, TRUE);
+}
+
+/*!
+ * \brief Finds the metadata value given its \a subject and \a key.
+ *
+ * \ingroup wpmetadata
+ * \param self the metadata implementation
+ * \param subject the metadata subject id
+ * \param key the metadata key name
+ * \param type (out)(optional): the metadata type name
+ * \returns the metadata string value, or NULL if not found.
+ * \since 0.6.0
+ */
+const gchar *
+wp_impl_metadata_find (WpImplMetadata * self, guint32 subject,
+    const gchar * key, const gchar ** type)
+{
+  g_return_val_if_fail (WP_IS_IMPL_METADATA (self), NULL);
+  g_return_val_if_fail (key, NULL);
+
+  return metadata_find (&self->metadata, subject, key, type);
+}
+
+/*!
+ * \brief Iterates over metadata items that matches the given \a subject.
+ *
+ * \ingroup wpmetadata
+ * \param self the metadata implementation
+ * \param subject the metadata subject id, or -1 (PW_ID_ANY)
+ * \returns (transfer full): an iterator that iterates over the found metadata.
+ *   The type of the iterator item is WpMetadataItem.
+ * \since 0.6.0
+ */
+WpIterator *
+wp_impl_metadata_new_iterator (WpImplMetadata * self, guint32 subject)
+{
+  g_return_val_if_fail (WP_IS_IMPL_METADATA (self), NULL);
+
+  return metadata_iterator_new (WP_PROXY (self), &self->metadata, subject);
 }
