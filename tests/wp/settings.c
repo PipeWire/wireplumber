@@ -208,6 +208,93 @@ test_settings_teardown (TestSettingsFixture *self, gconstpointer user_data)
   g_clear_object (&self->settings);
 }
 
+typedef struct
+{
+  gboolean done;
+  gboolean stored;
+} ChangeResult;
+
+static void
+on_change_done (WpSettings *s, GAsyncResult *res, ChangeResult *r)
+{
+  r->stored = wp_settings_change_finish (s, res, NULL);
+  r->done = TRUE;
+}
+
+/* the changes are stored when they come back from PipeWire; returns whether
+   the change is stored */
+static gboolean
+wait_for_change (TestSettingsFixture *self, ChangeResult *r)
+{
+  while (!r->done)
+    g_main_context_iteration (self->base.context, TRUE);
+  return r->stored;
+}
+
+static gboolean
+settings_set_sync (TestSettingsFixture *self, const gchar *key,
+    WpSpaJson *value)
+{
+  ChangeResult r = { 0 };
+  wp_settings_set (self->settings, key, value, NULL,
+      (GAsyncReadyCallback) on_change_done, &r);
+  return wait_for_change (self, &r);
+}
+
+static gboolean
+settings_reset_sync (TestSettingsFixture *self, const gchar *key)
+{
+  ChangeResult r = { 0 };
+  wp_settings_reset (self->settings, key, NULL,
+      (GAsyncReadyCallback) on_change_done, &r);
+  return wait_for_change (self, &r);
+}
+
+static gboolean
+settings_save_sync (TestSettingsFixture *self, const gchar *key)
+{
+  ChangeResult r = { 0 };
+  wp_settings_save (self->settings, key, NULL,
+      (GAsyncReadyCallback) on_change_done, &r);
+  return wait_for_change (self, &r);
+}
+
+static gboolean
+settings_delete_sync (TestSettingsFixture *self, const gchar *key)
+{
+  ChangeResult r = { 0 };
+  wp_settings_delete (self->settings, key, NULL,
+      (GAsyncReadyCallback) on_change_done, &r);
+  return wait_for_change (self, &r);
+}
+
+static void
+settings_reset_all_sync (TestSettingsFixture *self)
+{
+  ChangeResult r = { 0 };
+  wp_settings_reset_all (self->settings, NULL,
+      (GAsyncReadyCallback) on_change_done, &r);
+  g_assert_true (wait_for_change (self, &r));
+}
+
+static void
+settings_save_all_sync (TestSettingsFixture *self)
+{
+  ChangeResult r = { 0 };
+  wp_settings_save_all (self->settings, NULL,
+      (GAsyncReadyCallback) on_change_done, &r);
+  g_assert_true (wait_for_change (self, &r));
+}
+
+static void
+settings_delete_all_sync (TestSettingsFixture *self)
+{
+  ChangeResult r = { 0 };
+  wp_settings_delete_all (self->settings, NULL,
+      (GAsyncReadyCallback) on_change_done, &r);
+  g_assert_true (wait_for_change (self, &r));
+}
+
 static void
 test_basic (TestSettingsFixture *self, gconstpointer data)
 {
@@ -256,7 +343,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_assert_null (j);
 
     j = wp_spa_json_new_null ();
-    g_assert_false (wp_settings_set (s, "test-setting-undefined", j));
+    g_assert_false (settings_set_sync (self, "test-setting-undefined", j));
     g_clear_pointer (&j, wp_spa_json_unref);
   }
 
@@ -287,7 +374,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_boolean (FALSE);
-    g_assert_true (wp_settings_set (s, "test-setting-bool", j));
+    g_assert_true (settings_set_sync (self, "test-setting-bool", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-bool");
     g_assert_true (wp_spa_json_parse_boolean (j, &value));
@@ -295,7 +382,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_boolean (TRUE);
-    g_assert_true (wp_settings_set (s, "test-setting-bool", j));
+    g_assert_true (settings_set_sync (self, "test-setting-bool", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-bool");
     g_assert_true (wp_spa_json_parse_boolean (j, &value));
@@ -303,7 +390,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_int (1);
-    g_assert_false (wp_settings_set (s, "test-setting-bool", j));
+    g_assert_false (settings_set_sync (self, "test-setting-bool", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-bool");
     g_assert_true (wp_spa_json_parse_boolean (j, &value));
@@ -312,16 +399,16 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
     j = wp_settings_get_saved (s, "test-setting-bool");
     g_assert_null (j);
-    g_assert_true (wp_settings_save (s, "test-setting-bool"));
+    g_assert_true (settings_save_sync (self, "test-setting-bool"));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get_saved (s, "test-setting-bool");
     g_assert_true (wp_spa_json_parse_boolean (j, &value));
     g_assert_true (value);
     g_clear_pointer (&j, wp_spa_json_unref);
-    g_assert_true (wp_settings_delete (s, "test-setting-bool"));
+    g_assert_true (settings_delete_sync (self, "test-setting-bool"));
     j = wp_settings_get_saved (s, "test-setting-bool");
     g_assert_null (j);
-    g_assert_true (wp_settings_reset (s, "test-setting-bool"));
+    g_assert_true (settings_reset_sync (self, "test-setting-bool"));
     j = wp_settings_get (s, "test-setting-bool");
     g_assert_true (wp_spa_json_parse_boolean (j, &value));
     g_assert_false (value);
@@ -365,7 +452,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_int (3);
-    g_assert_true (wp_settings_set (s, "test-setting-int", j));
+    g_assert_true (settings_set_sync (self, "test-setting-int", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-int");
     g_assert_true (wp_spa_json_parse_int (j, &value));
@@ -373,7 +460,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_int (1000);
-    g_assert_false (wp_settings_set (s, "test-setting-int", j));
+    g_assert_false (settings_set_sync (self, "test-setting-int", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-int");
     g_assert_true (wp_spa_json_parse_int (j, &value));
@@ -381,7 +468,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_int (-1000);
-    g_assert_false (wp_settings_set (s, "test-setting-int", j));
+    g_assert_false (settings_set_sync (self, "test-setting-int", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-int");
     g_assert_true (wp_spa_json_parse_int (j, &value));
@@ -389,7 +476,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_float (50.5);
-    g_assert_false (wp_settings_set (s, "test-setting-int", j));
+    g_assert_false (settings_set_sync (self, "test-setting-int", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-int");
     g_assert_true (wp_spa_json_parse_int (j, &value));
@@ -398,16 +485,16 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
     j = wp_settings_get_saved (s, "test-setting-int");
     g_assert_null (j);
-    g_assert_true (wp_settings_save (s, "test-setting-int"));
+    g_assert_true (settings_save_sync (self, "test-setting-int"));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get_saved (s, "test-setting-int");
     g_assert_true (wp_spa_json_parse_int (j, &value));
     g_assert_cmpint (value, ==, 3);
     g_clear_pointer (&j, wp_spa_json_unref);
-    g_assert_true (wp_settings_delete (s, "test-setting-int"));
+    g_assert_true (settings_delete_sync (self, "test-setting-int"));
     j = wp_settings_get_saved (s, "test-setting-int");
     g_assert_null (j);
-    g_assert_true (wp_settings_reset (s, "test-setting-int"));
+    g_assert_true (settings_reset_sync (self, "test-setting-int"));
     j = wp_settings_get (s, "test-setting-int");
     g_assert_true (wp_spa_json_parse_int (j, &value));
     g_assert_cmpint (value, ==, 0);
@@ -451,7 +538,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_float (99.5);
-    g_assert_true (wp_settings_set (s, "test-setting-float", j));
+    g_assert_true (settings_set_sync (self, "test-setting-float", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-float");
     g_assert_true (wp_spa_json_parse_float (j, &value));
@@ -459,7 +546,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_float (150.5);
-    g_assert_false (wp_settings_set (s, "test-setting-float", j));
+    g_assert_false (settings_set_sync (self, "test-setting-float", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-float");
     g_assert_true (wp_spa_json_parse_float (j, &value));
@@ -467,7 +554,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_float (-150.5);
-    g_assert_false (wp_settings_set (s, "test-setting-float", j));
+    g_assert_false (settings_set_sync (self, "test-setting-float", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-float");
     g_assert_true (wp_spa_json_parse_float (j, &value));
@@ -475,7 +562,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_int (50);
-    g_assert_false (wp_settings_set (s, "test-setting-float", j));
+    g_assert_false (settings_set_sync (self, "test-setting-float", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-float");
     g_assert_true (wp_spa_json_parse_float (j, &value));
@@ -484,16 +571,16 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
     j = wp_settings_get_saved (s, "test-setting-float");
     g_assert_null (j);
-    g_assert_true (wp_settings_save (s, "test-setting-float"));
+    g_assert_true (settings_save_sync (self, "test-setting-float"));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get_saved (s, "test-setting-float");
     g_assert_true (wp_spa_json_parse_float (j, &value));
     g_assert_cmpfloat_with_epsilon (value, 99.5, 0.001);
     g_clear_pointer (&j, wp_spa_json_unref);
-    g_assert_true (wp_settings_delete (s, "test-setting-float"));
+    g_assert_true (settings_delete_sync (self, "test-setting-float"));
     j = wp_settings_get_saved (s, "test-setting-float");
     g_assert_null (j);
-    g_assert_true (wp_settings_reset (s, "test-setting-float"));
+    g_assert_true (settings_reset_sync (self, "test-setting-float"));
     j = wp_settings_get (s, "test-setting-float");
     g_assert_true (wp_spa_json_parse_float (j, &value));
     g_assert_cmpfloat_with_epsilon (value, 0.0, 0.001);
@@ -532,7 +619,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_string ("new-string-value");
-      g_assert_true (wp_settings_set (s, "test-setting-string", j));
+      g_assert_true (settings_set_sync (self, "test-setting-string", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-string");
       value = wp_spa_json_parse_string (j);
@@ -542,7 +629,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_int (99);
-      g_assert_false (wp_settings_set (s, "test-setting-string", j));
+      g_assert_false (settings_set_sync (self, "test-setting-string", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-string");
       value = wp_spa_json_parse_string (j);
@@ -552,7 +639,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_string ("99");
-      g_assert_true (wp_settings_set (s, "test-setting-string", j));
+      g_assert_true (settings_set_sync (self, "test-setting-string", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-string");
       value = wp_spa_json_parse_string (j);
@@ -563,7 +650,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
       j = wp_settings_get_saved (s, "test-setting-string");
       g_assert_null (j);
-      g_assert_true (wp_settings_save (s, "test-setting-string"));
+      g_assert_true (settings_save_sync (self, "test-setting-string"));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get_saved (s, "test-setting-string");
       value = wp_spa_json_parse_string (j);
@@ -571,10 +658,10 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_assert_cmpstr (value, ==, "99");
       g_clear_pointer (&value, g_free);
       g_clear_pointer (&j, wp_spa_json_unref);
-      g_assert_true (wp_settings_delete (s, "test-setting-string"));
+      g_assert_true (settings_delete_sync (self, "test-setting-string"));
       j = wp_settings_get_saved (s, "test-setting-string");
       g_assert_null (j);
-      g_assert_true (wp_settings_reset (s, "test-setting-string"));
+      g_assert_true (settings_reset_sync (self, "test-setting-string"));
       j = wp_settings_get (s, "test-setting-string");
       value = wp_spa_json_parse_string (j);
       g_assert_nonnull (value);
@@ -611,7 +698,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_string ("a new string with \"quotes\"");
-      g_assert_true (wp_settings_set (s, "test-setting-string2", j));
+      g_assert_true (settings_set_sync (self, "test-setting-string2", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-string2");
       value = wp_spa_json_parse_string (j);
@@ -621,7 +708,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_float (99.5);
-      g_assert_false (wp_settings_set (s, "test-setting-string2", j));
+      g_assert_false (settings_set_sync (self, "test-setting-string2", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-string2");
       value = wp_spa_json_parse_string (j);
@@ -631,7 +718,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_string ("99.5");
-      g_assert_true (wp_settings_set (s, "test-setting-string2", j));
+      g_assert_true (settings_set_sync (self, "test-setting-string2", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-string2");
       value = wp_spa_json_parse_string (j);
@@ -642,7 +729,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
       j = wp_settings_get_saved (s, "test-setting-string2");
       g_assert_null (j);
-      g_assert_true (wp_settings_save (s, "test-setting-string2"));
+      g_assert_true (settings_save_sync (self, "test-setting-string2"));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get_saved (s, "test-setting-string2");
       value = wp_spa_json_parse_string (j);
@@ -650,10 +737,10 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_assert_cmpstr (value, ==, "99.5");
       g_clear_pointer (&value, g_free);
       g_clear_pointer (&j, wp_spa_json_unref);
-      g_assert_true (wp_settings_delete (s, "test-setting-string2"));
+      g_assert_true (settings_delete_sync (self, "test-setting-string2"));
       j = wp_settings_get_saved (s, "test-setting-string2");
       g_assert_null (j);
-      g_assert_true (wp_settings_reset (s, "test-setting-string2"));
+      g_assert_true (settings_reset_sync (self, "test-setting-string2"));
       j = wp_settings_get (s, "test-setting-string2");
       value = wp_spa_json_parse_string (j);
       g_assert_nonnull (value);
@@ -688,7 +775,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_array ("i", 4, "i", 5, NULL);
-      g_assert_true (wp_settings_set (s, "test-setting-array", j));
+      g_assert_true (settings_set_sync (self, "test-setting-array", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-array");
       g_assert_nonnull (j);
@@ -697,7 +784,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_int (6);
-      g_assert_false (wp_settings_set (s, "test-setting-array", j));
+      g_assert_false (settings_set_sync (self, "test-setting-array", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-array");
       g_assert_nonnull (j);
@@ -707,15 +794,15 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
       j = wp_settings_get_saved (s, "test-setting-array");
       g_assert_null (j);
-      g_assert_true (wp_settings_save (s, "test-setting-array"));
+      g_assert_true (settings_save_sync (self, "test-setting-array"));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get_saved (s, "test-setting-array");
       g_assert_cmpstr (wp_spa_json_get_data (j), ==, "[4, 5]");
       g_clear_pointer (&j, wp_spa_json_unref);
-      g_assert_true (wp_settings_delete (s, "test-setting-array"));
+      g_assert_true (settings_delete_sync (self, "test-setting-array"));
       j = wp_settings_get_saved (s, "test-setting-array");
       g_assert_null (j);
-      g_assert_true (wp_settings_reset (s, "test-setting-array"));
+      g_assert_true (settings_reset_sync (self, "test-setting-array"));
       j = wp_settings_get (s, "test-setting-array");
       g_assert_cmpstr (wp_spa_json_get_data (j), ==, "[]");
       g_clear_pointer (&j, wp_spa_json_unref);
@@ -745,7 +832,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_array ("s", "foo", "s", "bar", NULL);
-      g_assert_true (wp_settings_set (s, "test-setting-array2", j));
+      g_assert_true (settings_set_sync (self, "test-setting-array2", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-array2");
       g_assert_nonnull (j);
@@ -754,7 +841,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
       g_clear_pointer (&j, wp_spa_json_unref);
 
       j = wp_spa_json_new_string ("value");
-      g_assert_false (wp_settings_set (s, "test-setting-array2", j));
+      g_assert_false (settings_set_sync (self, "test-setting-array2", j));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get (s, "test-setting-array2");
       g_assert_nonnull (j);
@@ -764,15 +851,15 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
       j = wp_settings_get_saved (s, "test-setting-array2");
       g_assert_null (j);
-      g_assert_true (wp_settings_save (s, "test-setting-array2"));
+      g_assert_true (settings_save_sync (self, "test-setting-array2"));
       g_clear_pointer (&j, wp_spa_json_unref);
       j = wp_settings_get_saved (s, "test-setting-array2");
       g_assert_cmpstr (wp_spa_json_get_data (j), ==, "[\"foo\", \"bar\"]");
       g_clear_pointer (&j, wp_spa_json_unref);
-      g_assert_true (wp_settings_delete (s, "test-setting-array2"));
+      g_assert_true (settings_delete_sync (self, "test-setting-array2"));
       j = wp_settings_get_saved (s, "test-setting-array2");
       g_assert_null (j);
-      g_assert_true (wp_settings_reset (s, "test-setting-array2"));
+      g_assert_true (settings_reset_sync (self, "test-setting-array2"));
       j = wp_settings_get (s, "test-setting-array2");
       g_assert_cmpstr (wp_spa_json_get_data (j), ==, "[]");
       g_clear_pointer (&j, wp_spa_json_unref);
@@ -808,7 +895,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
         "key2", "i", 5,
         "key4", "b", FALSE,
         NULL);
-    g_assert_true (wp_settings_set (s, "test-setting-object", j));
+    g_assert_true (settings_set_sync (self, "test-setting-object", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-object");
     g_assert_nonnull (j);
@@ -818,7 +905,7 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
     g_clear_pointer (&j, wp_spa_json_unref);
 
     j = wp_spa_json_new_string ("value");
-    g_assert_false (wp_settings_set (s, "test-setting-object", j));
+    g_assert_false (settings_set_sync (self, "test-setting-object", j));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get (s, "test-setting-object");
     g_assert_nonnull (j);
@@ -829,16 +916,16 @@ test_get_set_save_reset_delete (TestSettingsFixture *self, gconstpointer data)
 
     j = wp_settings_get_saved (s, "test-setting-object");
     g_assert_null (j);
-    g_assert_true (wp_settings_save (s, "test-setting-object"));
+    g_assert_true (settings_save_sync (self, "test-setting-object"));
     g_clear_pointer (&j, wp_spa_json_unref);
     j = wp_settings_get_saved (s, "test-setting-object");
     g_assert_cmpstr (wp_spa_json_get_data (j), ==,
         "{\"key1\":\"new-value\", \"key2\":5, \"key4\":false}");
     g_clear_pointer (&j, wp_spa_json_unref);
-    g_assert_true (wp_settings_delete (s, "test-setting-object"));
+    g_assert_true (settings_delete_sync (self, "test-setting-object"));
     j = wp_settings_get_saved (s, "test-setting-object");
     g_assert_null (j);
-    g_assert_true (wp_settings_reset (s, "test-setting-object"));
+    g_assert_true (settings_reset_sync (self, "test-setting-object"));
     j = wp_settings_get (s, "test-setting-object");
     g_assert_cmpstr (wp_spa_json_get_data (j), ==, "{}");
     g_clear_pointer (&j, wp_spa_json_unref);
@@ -874,7 +961,7 @@ test_save_reset_delete_all (TestSettingsFixture *self, gconstpointer data)
   }
 
   /* Reset all settings to default value */
-  wp_settings_reset_all (self->settings);
+  settings_reset_all_sync (self);
 
   /* Check all settings are set to their default values */
   {
@@ -899,7 +986,7 @@ test_save_reset_delete_all (TestSettingsFixture *self, gconstpointer data)
   }
 
   /* Save all settings */
-  wp_settings_save_all (self->settings);
+  settings_save_all_sync (self);
 
   /* Check all settings are saved */
   {
@@ -914,7 +1001,7 @@ test_save_reset_delete_all (TestSettingsFixture *self, gconstpointer data)
   }
 
   /* Delete all saved settings */
-  wp_settings_delete_all (self->settings);
+  settings_delete_all_sync (self);
 
   /* Check all settings are not saved anymore */
   {
@@ -996,30 +1083,9 @@ wp_settings_changed_callback (WpSettings *s, const gchar *key,
 }
 
 static void
-on_global_metadata_changed (WpMetadata *m, guint32 subject, const gchar *key,
-    const gchar *type, const gchar *value, gpointer data)
-{
-  *(gboolean *) data = TRUE;
-}
-
-/* the WpSettings callbacks run when the change comes back from PipeWire */
-static void
-wait_for_settings_change (TestSettingsFixture *self, WpMetadata *m)
-{
-  gboolean changed = FALSE;
-  gulong id = g_signal_connect (m, "changed",
-      G_CALLBACK (on_global_metadata_changed), &changed);
-
-  while (!changed)
-    g_main_context_iteration (self->base.context, TRUE);
-  g_signal_handler_disconnect (m, id);
-}
-
-static void
 test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
 {
   WpSettings *s = self->settings;
-  g_autoptr (WpMetadata) m = lookup_global_metadata (self, self->metadata);
   g_autoptr (WpSpaJson) json = NULL;
   guintptr sub_id;
 
@@ -1032,8 +1098,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-bool";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1043,8 +1108,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-bool";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    wp_settings_set (s, self->triggered_setting, json);
-    wait_for_settings_change (self, m);
+    settings_set_sync (self, self->triggered_setting, json);
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1058,8 +1122,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-int";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1069,8 +1132,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-int";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1084,8 +1146,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-float";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1095,8 +1156,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-float";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1110,8 +1170,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-string";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1121,8 +1180,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-string";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1137,8 +1195,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-array";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1148,8 +1205,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-array";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }
@@ -1167,8 +1223,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-object";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_true (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
 
@@ -1180,8 +1235,7 @@ test_subscribe_unsibscribe (TestSettingsFixture *self, gconstpointer data)
     self->triggered_setting = "test-setting-object";
     self->triggered_setting_value = json;
     self->triggered_callback = FALSE;
-    g_assert_true (wp_settings_set (s, self->triggered_setting, json));
-    wait_for_settings_change (self, m);
+    g_assert_true (settings_set_sync (self, self->triggered_setting, json));
     g_assert_false (self->triggered_callback);
     g_clear_pointer (&json, wp_spa_json_unref);
   }

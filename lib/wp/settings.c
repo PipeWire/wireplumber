@@ -399,12 +399,8 @@ struct _WpSettings
   GWeakRef metadata_schema;
   GWeakRef metadata_persistent;
 
-  /* We keep a hash table with all the settings info to make sure their values
-   * are always updated when using the settings API. This avoids syncing issues
-   * if pipewire has not finished syncing the metadata objects yet */
+  /* the parsed specs of the schema metadata */
   GHashTable *schema;
-  GHashTable *settings;
-  GHashTable *saved_settings;
 };
 
 typedef struct
@@ -426,10 +422,6 @@ wp_settings_init (WpSettings * self)
 
   self->schema = g_hash_table_new_full (g_str_hash, g_str_equal, g_free,
       (GDestroyNotify) wp_settings_spec_unref);
-  self->settings = g_hash_table_new_full (g_str_hash, g_str_equal, g_free,
-      (GDestroyNotify) g_free);
-  self->saved_settings = g_hash_table_new_full (g_str_hash, g_str_equal, g_free,
-      (GDestroyNotify) g_free);
 }
 
 static void
@@ -485,14 +477,15 @@ settings_notify_changed (WpSettings *self, const gchar *key, const gchar *value)
   }
 }
 
+/* the settings are back to their default values once they are removed */
 static void
-settings_notify_changed_cb (gpointer key, gpointer value, gpointer data)
+settings_notify_default_cb (gpointer key, gpointer value, gpointer data)
 {
   WpSettings *self = WP_SETTINGS (data);
-  const gchar *k = key;
-  const gchar *v = value;
+  g_autoptr (WpSpaJson) def = wp_settings_spec_get_default_value (value);
+  g_autofree gchar *def_str = def ? wp_spa_json_to_string (def) : NULL;
 
-  settings_notify_changed (self, k, v);
+  settings_notify_changed (self, key, def_str);
 }
 
 static void
@@ -502,19 +495,15 @@ on_metadata_changed (WpMetadata *m, guint32 subject,
   WpSettings *self = WP_SETTINGS (d);
 
   if (key) {
-    if (value) {
-      g_hash_table_insert (self->settings, g_strdup (key), g_strdup (value));
+    if (value)
       wp_info_object (self, "setting \"%s\" changed to \"%s\"", key, value);
-    } else {
-      g_hash_table_remove (self->settings, key);
+    else
       wp_info_object (self, "setting \"%s\" removed", key);
-    }
 
     settings_notify_changed (self, key, value);
   } else {
     wp_info_object (self, "all settings removed");
-    g_hash_table_foreach (self->settings, settings_notify_changed_cb, self);
-    g_hash_table_remove_all (self->settings);
+    g_hash_table_foreach (self->schema, settings_notify_default_cb, self);
   }
 }
 
@@ -524,20 +513,13 @@ on_metadata_persistent_changed (WpMetadata *m, guint32 subject,
 {
   WpSettings *self = WP_SETTINGS (d);
 
-  if (key) {
-    if (value) {
-      g_hash_table_insert (self->saved_settings, g_strdup (key),
-          g_strdup (value));
-      wp_info_object (self, "saved setting \"%s\" changed to \"%s\"", key,
-          value);
-    } else {
-      g_hash_table_remove (self->saved_settings, key);
-      wp_info_object (self, "saved setting \"%s\" removed", key);
-    }
-  } else {
+  if (key && value)
+    wp_info_object (self, "saved setting \"%s\" changed to \"%s\"", key,
+        value);
+  else if (key)
+    wp_info_object (self, "saved setting \"%s\" removed", key);
+  else
     wp_info_object (self, "all saved settings removed");
-    g_hash_table_remove_all (self->saved_settings);
-  }
 }
 
 static void
@@ -555,15 +537,6 @@ load_metadata (WpSettings * self, WpMetadata * m)
 
   /* sm-settings */
   if (g_str_equal (metadata_name, self->metadata_name)) {
-    g_autoptr (WpIterator) it = NULL;
-    g_auto (GValue) item = G_VALUE_INIT;
-    it = wp_metadata_new_iterator (m, 0);
-    for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
-      WpMetadataItem *mi = g_value_get_boxed (&item);
-      const gchar *key = wp_metadata_item_get_key (mi);
-      const gchar *value = wp_metadata_item_get_value (mi);
-      g_hash_table_insert (self->settings, g_strdup (key), g_strdup (value));
-    }
     g_signal_connect_object (m, "changed", G_CALLBACK (on_metadata_changed),
         self, 0);
     g_weak_ref_set (&self->metadata, m);
@@ -593,16 +566,6 @@ load_metadata (WpSettings * self, WpMetadata * m)
 
   /* persistent-sm-settings */
   else if (g_str_equal (metadata_name, self->metadata_persistent_name)) {
-    g_autoptr (WpIterator) it = NULL;
-    g_auto (GValue) item = G_VALUE_INIT;
-    it = wp_metadata_new_iterator (m, 0);
-    for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
-      WpMetadataItem *mi = g_value_get_boxed (&item);
-      const gchar *key = wp_metadata_item_get_key (mi);
-      const gchar *value = wp_metadata_item_get_value (mi);
-      g_hash_table_insert (self->saved_settings, g_strdup (key),
-          g_strdup (value));
-    }
     g_signal_connect_object (m, "changed",
         G_CALLBACK (on_metadata_persistent_changed), self, 0);
     g_weak_ref_set (&self->metadata_persistent, m);
@@ -736,8 +699,6 @@ wp_settings_finalize (GObject * object)
   g_clear_pointer (&self->metadata_persistent_name, g_free);
 
   g_clear_pointer (&self->schema, g_hash_table_unref);
-  g_clear_pointer (&self->settings, g_hash_table_unref);
-  g_clear_pointer (&self->saved_settings, g_hash_table_unref);
 
   g_weak_ref_clear (&self->metadata);
   g_weak_ref_clear (&self->metadata_schema);
@@ -861,16 +822,6 @@ wp_settings_unsubscribe (WpSettings *self, guintptr subscription_id)
   return ret;
 }
 
-/* logs the failure of a change that nothing waits for */
-static void
-on_metadata_set (WpMetadata * m, GAsyncResult * res, gpointer data)
-{
-  g_autoptr (GError) error = NULL;
-
-  if (!wp_metadata_change_finish (m, res, &error))
-    wp_warning_object (m, "%s", error->message);
-}
-
 /*!
  * \brief Gets the WpSpaJson value of a setting
  * \ingroup wpsettings
@@ -882,6 +833,7 @@ on_metadata_set (WpMetadata * m, GAsyncResult * res, gpointer data)
 WpSpaJson *
 wp_settings_get (WpSettings *self, const gchar *name)
 {
+  g_autoptr (WpMetadata) m = NULL;
   const gchar *value;
   g_autoptr (WpSettingsSpec) spec = NULL;
 
@@ -894,8 +846,9 @@ wp_settings_get (WpSettings *self, const gchar *name)
     return NULL;
   }
 
-  value = g_hash_table_lookup (self->settings, name);
-  return value ? wp_spa_json_new_wrap_string (value) :
+  m = g_weak_ref_get (&self->metadata);
+  value = m ? wp_metadata_find (m, 0, name, NULL) : NULL;
+  return value ? wp_spa_json_new_from_string (value) :
       wp_settings_spec_get_default_value (spec);
 }
 
@@ -910,6 +863,7 @@ wp_settings_get (WpSettings *self, const gchar *name)
 WpSpaJson *
 wp_settings_get_saved (WpSettings *self, const gchar *name)
 {
+  g_autoptr (WpMetadata) m = NULL;
   const gchar *value;
   g_autoptr (WpSettingsSpec) spec = NULL;
 
@@ -922,8 +876,9 @@ wp_settings_get_saved (WpSettings *self, const gchar *name)
     return NULL;
   }
 
-  value = g_hash_table_lookup (self->saved_settings, name);
-  return value ? wp_spa_json_new_wrap_string (value) : NULL;
+  m = g_weak_ref_get (&self->metadata_persistent);
+  value = m ? wp_metadata_find (m, 0, name, NULL) : NULL;
+  return value ? wp_spa_json_new_from_string (value) : NULL;
 }
 
 /*!
@@ -945,45 +900,153 @@ wp_settings_get_spec (WpSettings *self, const gchar *name)
   return spec ? wp_settings_spec_ref (spec) : NULL;
 }
 
+/* a change of a setting waiting for the metadata to store it */
+typedef struct _SettingsChange SettingsChange;
+struct _SettingsChange
+{
+  GTask *task;
+  GClosure *closure;
+};
+
+static SettingsChange *
+settings_change_new (WpSettings * self, GCancellable * cancellable,
+    GClosure * closure)
+{
+  SettingsChange *c = g_slice_new0 (SettingsChange);
+
+  g_closure_sink (g_closure_ref (closure));
+  if (G_CLOSURE_NEEDS_MARSHAL (closure))
+    g_closure_set_marshal (closure, g_cclosure_marshal_VOID__OBJECT);
+  c->task = g_task_new (self, cancellable, NULL, NULL);
+  c->closure = closure;
+  return c;
+}
+
+static void
+settings_change_free (SettingsChange * c)
+{
+  g_clear_pointer (&c->closure, g_closure_unref);
+  g_clear_object (&c->task);
+  g_slice_free (SettingsChange, c);
+}
+
+static void
+complete_settings_change (SettingsChange * c, GError * error)
+{
+  GValue values[2] = { G_VALUE_INIT, G_VALUE_INIT };
+
+  if (error)
+    g_task_return_error (c->task, error);
+  else
+    g_task_return_boolean (c->task, TRUE);
+
+  /* the task has no callback, so the closure is invoked right away */
+  g_value_init (&values[0], G_TYPE_OBJECT);
+  g_value_init (&values[1], G_TYPE_OBJECT);
+  g_value_set_object (&values[0], g_task_get_source_object (c->task));
+  g_value_set_object (&values[1], c->task);
+  g_closure_invoke (c->closure, NULL, 2, values, NULL);
+  g_value_unset (&values[0]);
+  g_value_unset (&values[1]);
+
+  settings_change_free (c);
+}
+
+static void
+on_settings_change_done (WpMetadata * m, GAsyncResult * res,
+    SettingsChange * c)
+{
+  GError *error = NULL;
+
+  wp_metadata_change_finish (m, res, &error);
+  complete_settings_change (c, error);
+}
+
+static void
+settings_change (WpSettings * self, WpMetadata * m, const gchar * name,
+    const gchar * type, const gchar * value, GCancellable * cancellable,
+    GClosure * closure)
+{
+  wp_metadata_set (m, 0, name, type, value, cancellable,
+      (GAsyncReadyCallback) on_settings_change_done,
+      settings_change_new (self, cancellable, closure));
+}
+
 /*!
  * \brief Sets a new setting value
  * \ingroup wpsettings
  * \param self the settings object
  * \param name the name of the setting
  * \param value (transfer none): the JSON value of the setting
- * \returns TRUE if the setting could be set, FALSE otherwise
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call
+ *   when the setting is stored
+ * \param user_data (closure): data for \a callback
  */
-gboolean
-wp_settings_set (WpSettings *self, const gchar *name, WpSpaJson *value)
+void
+wp_settings_set (WpSettings *self, const gchar *name, WpSpaJson *value,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data)
+{
+  g_return_if_fail (callback);
+
+  wp_settings_set_closure (self, name, value, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Sets a new setting value, invoking \a closure once it is stored
+ *
+ * The setting is stored once the change comes back from PipeWire; see
+ * wp_metadata_set_closure().
+ *
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param name the name of the setting
+ * \param value (transfer none): the JSON value of the setting
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the
+ *   setting is stored; call wp_settings_change_finish() from it
+ */
+void
+wp_settings_set_closure (WpSettings *self, const gchar *name,
+    WpSpaJson *value, GCancellable * cancellable, GClosure * closure)
 {
   g_autoptr (WpMetadata) m = NULL;
   g_autoptr (WpSettingsSpec) spec = NULL;
   g_autofree gchar *value_str = NULL;
 
-  g_return_val_if_fail (WP_IS_SETTINGS (self), FALSE);
-  g_return_val_if_fail (name, FALSE);
-  g_return_val_if_fail (value, FALSE);
+  g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (closure);
+  g_return_if_fail (name);
+  g_return_if_fail (value);
 
   m = g_weak_ref_get (&self->metadata);
-  if (!m)
-    return FALSE;
+  if (!m) {
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "The settings metadata is not available"));
+    return;
+  }
 
   spec = wp_settings_get_spec (self, name);
   if (!spec) {
-    wp_warning ("Setting '%s' does not exist in the settings schema", name);
-    return FALSE;
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "Setting '%s' does not exist in the settings schema", name));
+    return;
   }
 
   value_str = wp_spa_json_to_string (value);
   if (!wp_settings_spec_check_value (spec, value)) {
-    wp_warning ("Cannot set setting '%s' with value: %s", name, value_str);
-    return FALSE;
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "Cannot set setting '%s' with value: %s", name, value_str));
+    return;
   }
 
-  g_hash_table_insert (self->settings, g_strdup (name), g_strdup (value_str));
-  wp_metadata_set (m, 0, name, "Spa:String:JSON", value_str, NULL,
-      (GAsyncReadyCallback) on_metadata_set, NULL);
-  return TRUE;
+  settings_change (self, m, name, "Spa:String:JSON", value_str, cancellable,
+      closure);
 }
 
 /*!
@@ -991,25 +1054,53 @@ wp_settings_set (WpSettings *self, const gchar *name, WpSpaJson *value)
  * \ingroup wpsettings
  * \param self the settings object
  * \param name the name of the setting to reset
- * \returns TRUE if the setting could be reset, FALSE otherwise
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call
+ *   when the setting is stored
+ * \param user_data (closure): data for \a callback
  */
-gboolean
-wp_settings_reset (WpSettings *self, const char *name)
+void
+wp_settings_reset (WpSettings *self, const char *name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data)
+{
+  g_return_if_fail (callback);
+
+  wp_settings_reset_closure (self, name, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Resets the setting to its default value, invoking \a closure once
+ * it is stored
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param name the name of the setting to reset
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the
+ *   setting is stored; call wp_settings_change_finish() from it
+ */
+void
+wp_settings_reset_closure (WpSettings *self, const char *name,
+    GCancellable * cancellable, GClosure * closure)
 {
   g_autoptr (WpSettingsSpec) spec = NULL;
   g_autoptr (WpSpaJson) def_value = NULL;
 
-  g_return_val_if_fail (WP_IS_SETTINGS (self), FALSE);
-  g_return_val_if_fail (name, FALSE);
+  g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (closure);
+  g_return_if_fail (name);
 
   spec = wp_settings_get_spec (self, name);
   if (!spec) {
-    wp_warning ("Setting '%s' does not exist in the settings schema", name);
-    return FALSE;
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "Setting '%s' does not exist in the settings schema", name));
+    return;
   }
 
   def_value = wp_settings_spec_get_default_value (spec);
-  return wp_settings_set (self, name, def_value);
+  wp_settings_set_closure (self, name, def_value, cancellable, closure);
 }
 
 /*!
@@ -1017,32 +1108,63 @@ wp_settings_reset (WpSettings *self, const char *name)
  * \ingroup wpsettings
  * \param self the settings object
  * \param name the name of the setting to be saved
- * \returns TRUE if the setting could be saved, FALSE otherwise
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call
+ *   when the saved setting is stored
+ * \param user_data (closure): data for \a callback
  */
-gboolean
-wp_settings_save (WpSettings *self, const char *name)
+void
+wp_settings_save (WpSettings *self, const char *name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data)
+{
+  g_return_if_fail (callback);
+
+  wp_settings_save_closure (self, name, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Saves a setting to make it persistent after reboot, invoking
+ * \a closure once it is stored
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param name the name of the setting to be saved
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the
+ *   saved setting is stored; call wp_settings_change_finish() from it
+ */
+void
+wp_settings_save_closure (WpSettings *self, const char *name,
+    GCancellable * cancellable, GClosure * closure)
 {
   g_autoptr (WpMetadata) mp = NULL;
   g_autoptr (WpSpaJson) value = NULL;
   g_autofree gchar *value_str = NULL;
 
-  g_return_val_if_fail (WP_IS_SETTINGS (self), FALSE);
-  g_return_val_if_fail (name, FALSE);
+  g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (closure);
+  g_return_if_fail (name);
 
   mp = g_weak_ref_get (&self->metadata_persistent);
-  if (!mp)
-    return FALSE;
+  if (!mp) {
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "The persistent settings metadata is not available"));
+    return;
+  }
 
   value = wp_settings_get (self, name);
-  if (!value)
-    return FALSE;
+  if (!value) {
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "Setting '%s' does not exist in the settings schema", name));
+    return;
+  }
 
   value_str = wp_spa_json_to_string (value);
-  g_hash_table_insert (self->saved_settings, g_strdup (name),
-      g_strdup (value_str));
-  wp_metadata_set (mp, 0, name, "Spa:String:JSON", value_str, NULL,
-      (GAsyncReadyCallback) on_metadata_set, NULL);
-  return TRUE;
+  settings_change (self, mp, name, "Spa:String:JSON", value_str, cancellable,
+      closure);
 }
 
 /*!
@@ -1050,147 +1172,281 @@ wp_settings_save (WpSettings *self, const char *name)
  * \ingroup wpsettings
  * \param self the settings object
  * \param name the name of the saved setting to be deleted
- * \returns TRUE if the setting could be deleted, FALSE otherwise
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call
+ *   when the saved setting is removed
+ * \param user_data (closure): data for \a callback
  */
-gboolean
-wp_settings_delete (WpSettings *self, const char *name)
+void
+wp_settings_delete (WpSettings *self, const char *name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data)
+{
+  g_return_if_fail (callback);
+
+  wp_settings_delete_closure (self, name, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Deletes a saved setting to not make it persistent after reboot,
+ * invoking \a closure once it is removed
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param name the name of the saved setting to be deleted
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the
+ *   saved setting is removed; call wp_settings_change_finish() from it
+ */
+void
+wp_settings_delete_closure (WpSettings *self, const char *name,
+    GCancellable * cancellable, GClosure * closure)
 {
   g_autoptr (WpMetadata) mp = NULL;
   g_autoptr (WpSettingsSpec) spec = NULL;
 
-  g_return_val_if_fail (WP_IS_SETTINGS (self), FALSE);
-  g_return_val_if_fail (name, FALSE);
+  g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (closure);
+  g_return_if_fail (name);
 
   spec = wp_settings_get_spec (self, name);
   if (!spec) {
-    wp_warning ("Setting '%s' does not exist in the settings schema", name);
-    return FALSE;
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "Setting '%s' does not exist in the settings schema", name));
+    return;
   }
 
   mp = g_weak_ref_get (&self->metadata_persistent);
-  if (!mp)
-    return FALSE;
+  if (!mp) {
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "The persistent settings metadata is not available"));
+    return;
+  }
 
-  g_hash_table_remove (self->saved_settings, name);
-  wp_metadata_set (mp, 0, name, NULL, NULL, NULL,
-      (GAsyncReadyCallback) on_metadata_set, NULL);
-  return TRUE;
+  settings_change (self, mp, name, NULL, NULL, cancellable, closure);
+}
+
+typedef void (*SettingsChangeFunc) (WpSettings *self, const char *name,
+    GCancellable * cancellable, GClosure * closure);
+
+/* the settings changed one after the other by the _all() functions */
+typedef struct _SettingsChangeAll SettingsChangeAll;
+struct _SettingsChangeAll
+{
+  SettingsChange *c;
+  SettingsChangeFunc func;
+  GPtrArray *names;
+  guint next;
+};
+
+static void settings_change_next (SettingsChangeAll * all);
+
+static void
+complete_settings_change_all (SettingsChangeAll * all, GError * error)
+{
+  complete_settings_change (all->c, error);
+  g_ptr_array_unref (all->names);
+  g_slice_free (SettingsChangeAll, all);
 }
 
 static void
-settings_reset_cb (gpointer key, gpointer value, gpointer data)
+on_settings_change_all_done (WpSettings * self, GAsyncResult * res,
+    SettingsChangeAll * all)
 {
-  WpSettings *self = WP_SETTINGS (data);
-  const gchar *k = key;
+  GError *error = NULL;
 
-  if (!wp_settings_reset (self, k))
-    wp_warning_object (self, "Failed to reset setting %s", k);
+  if (!wp_settings_change_finish (self, res, &error))
+    complete_settings_change_all (all, error);
+  else
+    settings_change_next (all);
+}
+
+/* changes the next setting, or completes once all of them are changed */
+static void
+settings_change_next (SettingsChangeAll * all)
+{
+  GTask *task = all->c->task;
+
+  if (all->next == all->names->len) {
+    complete_settings_change_all (all, NULL);
+    return;
+  }
+  all->func (g_task_get_source_object (task),
+      g_ptr_array_index (all->names, all->next++),
+      g_task_get_cancellable (task),
+      g_cclosure_new (G_CALLBACK (on_settings_change_all_done), all, NULL));
+}
+
+static void
+settings_change_all (WpSettings * self, SettingsChangeFunc func,
+    GCancellable * cancellable, GClosure * closure)
+{
+  g_autoptr (WpMetadata) m = g_weak_ref_get (&self->metadata);
+  SettingsChangeAll *all = g_slice_new0 (SettingsChangeAll);
+
+  all->c = settings_change_new (self, cancellable, closure);
+  all->func = func;
+  all->names = g_ptr_array_new_with_free_func (g_free);
+
+  /* copied, as the changes may change the metadata */
+  if (m) {
+    g_autoptr (WpIterator) it = wp_metadata_new_iterator (m, 0);
+    g_auto (GValue) item = G_VALUE_INIT;
+    for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+      WpMetadataItem *mi = g_value_get_boxed (&item);
+      g_ptr_array_add (all->names, g_strdup (wp_metadata_item_get_key (mi)));
+    }
+  }
+
+  settings_change_next (all);
 }
 
 /*!
  * \brief Resets all the settings to their default value
  * \ingroup wpsettings
  * \param self the settings object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call
+ *   when the settings are stored
+ * \param user_data (closure): data for \a callback
  */
-void wp_settings_reset_all (WpSettings *self)
+void
+wp_settings_reset_all (WpSettings *self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data)
 {
-  g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (callback);
 
-  g_hash_table_foreach (self->settings, settings_reset_cb, self);
+  wp_settings_reset_all_closure (self, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
 }
 
-static void
-settings_save_cb (gpointer key, gpointer value, gpointer data)
+/*!
+ * \brief Resets all the settings to their default value, invoking \a closure
+ * once they are stored
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the
+ *   settings are stored; call wp_settings_change_finish() from it
+ */
+void
+wp_settings_reset_all_closure (WpSettings *self, GCancellable * cancellable,
+    GClosure * closure)
 {
-  WpSettings *self = WP_SETTINGS (data);
-  const gchar *k = key;
+  g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (closure);
 
-  if (!wp_settings_save (self, k))
-    wp_warning_object (self, "Failed to save setting %s", k);
+  settings_change_all (self, wp_settings_reset_closure, cancellable, closure);
 }
 
 /*!
  * \brief Saves all the settings to make them persistent after reboot
  * \ingroup wpsettings
  * \param self the settings object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call
+ *   when the saved settings are stored
+ * \param user_data (closure): data for \a callback
  */
-void wp_settings_save_all (WpSettings *self)
+void
+wp_settings_save_all (WpSettings *self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data)
+{
+  g_return_if_fail (callback);
+
+  wp_settings_save_all_closure (self, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Saves all the settings to make them persistent after reboot,
+ * invoking \a closure once they are stored
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the
+ *   saved settings are stored; call wp_settings_change_finish() from it
+ */
+void
+wp_settings_save_all_closure (WpSettings *self, GCancellable * cancellable,
+    GClosure * closure)
 {
   g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (closure);
 
-  g_hash_table_foreach (self->settings, settings_save_cb, self);
+  settings_change_all (self, wp_settings_save_closure, cancellable, closure);
 }
 
 /*!
  * \brief Deletes all saved setting to not make them persistent after reboot
  * \ingroup wpsettings
  * \param self the settings object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call
+ *   when the saved settings are removed
+ * \param user_data (closure): data for \a callback
  */
-void wp_settings_delete_all (WpSettings *self)
+void
+wp_settings_delete_all (WpSettings *self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data)
+{
+  g_return_if_fail (callback);
+
+  wp_settings_delete_all_closure (self, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Deletes all saved setting to not make them persistent after reboot,
+ * invoking \a closure once they are removed
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the
+ *   saved settings are removed; call wp_settings_change_finish() from it
+ */
+void
+wp_settings_delete_all_closure (WpSettings *self, GCancellable * cancellable,
+    GClosure * closure)
 {
   g_autoptr (WpMetadata) mp = NULL;
 
   g_return_if_fail (WP_IS_SETTINGS (self));
+  g_return_if_fail (closure);
 
-  g_hash_table_remove_all (self->saved_settings);
   mp = g_weak_ref_get (&self->metadata_persistent);
-  if (mp)
-    wp_metadata_clear (mp, NULL, (GAsyncReadyCallback) on_metadata_set,
-        NULL);
-}
-
-struct settings_iterator_data
-{
-  WpSettings *settings;
-  const gchar **keys;
-  guint len;
-  guint curr;
-};
-
-static void
-settings_iterator_reset (WpIterator *it)
-{
-  struct settings_iterator_data *it_data = wp_iterator_get_user_data (it);
-  it_data->curr = 0;
-}
-
-static gboolean
-settings_iterator_next (WpIterator *it, GValue *item)
-{
-  struct settings_iterator_data *it_data = wp_iterator_get_user_data (it);
-  g_autoptr (WpSettingsItem) si = NULL;
-  const gchar *key, *value;
-
-  if (it_data->curr < it_data->len) {
-    key = it_data->keys [it_data->curr++];
-    value = g_hash_table_lookup (it_data->settings->settings, key);
-    g_return_val_if_fail (value, FALSE);
-  } else {
-    return FALSE;
+  if (!mp) {
+    complete_settings_change (settings_change_new (self, cancellable, closure),
+        g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+            "The persistent settings metadata is not available"));
+    return;
   }
 
-  si = wp_settings_item_new (key, value);
-  g_value_init (item, WP_TYPE_SETTINGS_ITEM);
-  g_value_take_boxed (item, g_steal_pointer (&si));
-  return TRUE;
+  wp_metadata_clear (mp, cancellable,
+      (GAsyncReadyCallback) on_settings_change_done,
+      settings_change_new (self, cancellable, closure));
 }
 
-static void
-settings_iterator_finalize (WpIterator *it)
+/*!
+ * \brief Finishes a change started by wp_settings_set(), wp_settings_reset(),
+ * wp_settings_save(), wp_settings_delete() or their _all() variants
+ * \ingroup wpsettings
+ * \param self the settings object
+ * \param res the async result
+ * \param error (out)(optional): the reported error of the operation, if any
+ * \returns TRUE if the change is stored, FALSE if there was an error
+ */
+gboolean
+wp_settings_change_finish (WpSettings *self, GAsyncResult * res,
+    GError ** error)
 {
-  struct settings_iterator_data *it_data = wp_iterator_get_user_data (it);
-  g_clear_pointer (&it_data->keys, g_free);
-  g_clear_object (&it_data->settings);
-}
+  g_return_val_if_fail (WP_IS_SETTINGS (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (res, self), FALSE);
 
-static const WpIteratorMethods settings_iterator_methods = {
-  .version = WP_ITERATOR_METHODS_VERSION,
-  .reset = settings_iterator_reset,
-  .next = settings_iterator_next,
-  .fold = NULL,
-  .foreach = NULL,
-  .finalize = settings_iterator_finalize,
-};
+  return g_task_propagate_boolean (G_TASK (res), error);
+}
 
 /*!
  * \brief Iterates over settings
@@ -1201,9 +1457,10 @@ static const WpIteratorMethods settings_iterator_methods = {
 WpIterator *
 wp_settings_new_iterator (WpSettings *self)
 {
-  g_autoptr (WpIterator) it = NULL;
-  struct settings_iterator_data *it_data;
   g_autoptr (WpMetadata) m = NULL;
+  g_autoptr (WpIterator) it = NULL;
+  g_auto (GValue) item = G_VALUE_INIT;
+  GPtrArray *items;
 
   g_return_val_if_fail (WP_IS_SETTINGS (self), NULL);
 
@@ -1211,12 +1468,13 @@ wp_settings_new_iterator (WpSettings *self)
   if (!m)
     return NULL;
 
-  it = wp_iterator_new (&settings_iterator_methods,
-      sizeof (struct settings_iterator_data));
-  it_data = wp_iterator_get_user_data (it);
-  it_data->settings = g_object_ref (self);
-  it_data->keys = (const gchar **)g_hash_table_get_keys_as_array (
-      self->settings, &it_data->len);
-  it_data->curr = 0;
-  return g_steal_pointer (&it);
+  items = g_ptr_array_new_with_free_func (
+      (GDestroyNotify) wp_settings_item_unref);
+  it = wp_metadata_new_iterator (m, 0);
+  for (; wp_iterator_next (it, &item); g_value_unset (&item)) {
+    WpMetadataItem *mi = g_value_get_boxed (&item);
+    g_ptr_array_add (items, wp_settings_item_new (
+        wp_metadata_item_get_key (mi), wp_metadata_item_get_value (mi)));
+  }
+  return wp_iterator_new_ptr_array (items, WP_TYPE_SETTINGS_ITEM);
 }

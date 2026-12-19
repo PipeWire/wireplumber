@@ -139,6 +139,7 @@ static struct {
       gboolean delete;
       gboolean save;
       gboolean reset;
+      gchar *done_msg;
     } settings;
 
     struct {
@@ -2858,111 +2859,118 @@ print_settings (WpSettings *s)
   }
 }
 
+/* prints the result of the change and quits */
+static void
+on_setting_changed (WpSettings * s, GAsyncResult * res, WpCtl * self)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (wp_settings_change_finish (s, res, &error)) {
+    printf ("%s\n", cmdline.settings.done_msg);
+  } else {
+    fprintf (stderr, "%s\n", error->message);
+    self->exit_code = 3;
+  }
+  g_clear_pointer (&cmdline.settings.done_msg, g_free);
+  g_main_loop_quit (self->loop);
+}
+
+/* the setting is saved once its new value is stored */
+static void
+on_setting_set_for_save (WpSettings * s, GAsyncResult * res, WpCtl * self)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (!wp_settings_change_finish (s, res, &error)) {
+    fprintf (stderr, "%s\n", error->message);
+    self->exit_code = 3;
+    g_clear_pointer (&cmdline.settings.done_msg, g_free);
+    g_main_loop_quit (self->loop);
+    return;
+  }
+  wp_settings_save (s, cmdline.settings.key, NULL,
+      (GAsyncReadyCallback) on_setting_changed, self);
+}
+
+static void
+settings_print_setting (WpSettings * s, const gchar * key)
+{
+  g_autoptr (WpSpaJson) value = wp_settings_get (s, key);
+  g_autoptr (WpSpaJson) saved = NULL;
+
+  if (!value) {
+    printf ("Setting '%s' not found\n", key);
+    return;
+  }
+  saved = wp_settings_get_saved (s, key);
+  printf ("Value: %s", wp_spa_json_get_data (value));
+  if (saved)
+    printf (" (Saved: %s)", wp_spa_json_get_data (saved));
+  printf ("\n");
+}
+
 static void
 settings_run (WpCtl * self)
 {
   g_autoptr (WpSettings) s = NULL;
+  g_autoptr (WpSpaJson) value = NULL;
   const gchar *key = cmdline.settings.key, *val = cmdline.settings.val;
-  gboolean delete_flag = cmdline.settings.delete;
-  gboolean save_flag = cmdline.settings.save;
-  gboolean reset_flag = cmdline.settings.reset;
+  GAsyncReadyCallback done = (GAsyncReadyCallback) on_setting_changed;
 
   s = WP_SETTINGS (wp_plugin_find (self->core, "settings-instance"));
   if (!s) {
     fprintf (stderr, "Could not find the settings instance\n");
-    goto out;
+    self->exit_code = 3;
+    g_main_loop_quit (self->loop);
+    return;
   }
 
-  /* If no key or value are provided */
-  if (!key && !val) {
-    if (!delete_flag && !save_flag && !reset_flag) {
+  /* without a flag or value, the settings are only printed */
+  if (!cmdline.settings.delete && !cmdline.settings.save &&
+      !cmdline.settings.reset && !val) {
+    if (key)
+      settings_print_setting (s, key);
+    else
       print_settings (s);
-    } else if (!delete_flag && save_flag && !reset_flag) {
-      wp_settings_save_all (s);
-      fprintf (stderr, "Saved all settings\n");
-    } else if (delete_flag && !save_flag && !reset_flag) {
-      wp_settings_delete_all (s);
-      fprintf (stderr, "Deleted all saved settings\n");
-    } else if (!delete_flag && !save_flag && reset_flag) {
-      wp_settings_reset_all (s);
-      fprintf (stderr, "Reset all settings\n");
-    } else {
-      g_assert_not_reached ();
-    }
+    g_main_loop_quit (self->loop);
+    return;
   }
 
-  /* If key is only provided */
-  else if (key && !val) {
-    if (!delete_flag && !save_flag && !reset_flag) {
-      g_autoptr (WpSpaJson) value = NULL;
-      value = wp_settings_get (s, key);
-      if (value) {
-        g_autoptr (WpSpaJson) saved = wp_settings_get_saved (s, key);
-        printf ("Value: %s", wp_spa_json_get_data (value));
-        if (saved)
-          printf (" (Saved: %s)", wp_spa_json_get_data (saved));
-        printf ("\n");
-      } else {
-        printf ("Setting '%s' not found\n", key);
-      }
-    } else if (!delete_flag && save_flag && !reset_flag) {
-      if (wp_settings_save (s, key))
-        printf ("Saved setting '%s' successfully\n", key);
-      else
-        printf ("Setting '%s' not found\n", key);
-    } else if (delete_flag && !save_flag && !reset_flag) {
-      if (wp_settings_delete (s, key))
-        printf ("Deleted setting '%s' successfully\n", key);
-      else
-        printf ("Setting '%s' not found\n", key);
-    } else if (!delete_flag && !save_flag && reset_flag) {
-      if (wp_settings_reset (s, key))
-        printf ("Reset setting '%s' successfully\n", key);
-      else
-        printf ("Setting '%s' not found\n", key);
-    } else {
-      g_assert_not_reached ();
-    }
-  }
+  /* otherwise one change is made, and wpctl quits once it is stored */
+  if (val)
+    value = wp_spa_json_new_from_string (val);
 
-  /* If both key and value are provided */
-  else if (key && val) {
-    if (!delete_flag && !save_flag && !reset_flag) {
-      g_autoptr (WpSpaJson) value = wp_spa_json_new_from_string (val);
-      if (wp_settings_set (s, key, value))
-        printf ("Updated setting '%s' to: %s\n", key, val);
-      else
-        printf ("Failed to set setting '%s' to: %s\n", key, val);
-    } else if (!delete_flag && save_flag && !reset_flag) {
-      g_autoptr (WpSpaJson) value = wp_spa_json_new_from_string (val);
-      if (wp_settings_set (s, key, value) && wp_settings_save (s, key))
-        printf ("Updated and saved setting '%s' to: %s\n", key, val);
-      else
-        printf ("Failed to update and save setting '%s' to: %s\n", key, val);
-    } else if (delete_flag && !save_flag && !reset_flag) {
-      if (wp_settings_delete (s, key))
-        printf ("Deleted setting '%s' successfully\n", key);
-      else
-        printf ("Setting %s not found\n", key);
-    } else if (!delete_flag && !save_flag && reset_flag) {
-      if (wp_settings_reset (s, key))
-        printf ("Reset setting '%s' successfully\n", key);
-      else
-        printf ("Setting '%s' not found\n", key);
-    } else {
-      g_assert_not_reached ();
-    }
+  if (cmdline.settings.save && val) {
+    cmdline.settings.done_msg = g_strdup_printf (
+        "Updated and saved setting '%s' to: %s", key, val);
+    wp_settings_set (s, key, value, NULL,
+        (GAsyncReadyCallback) on_setting_set_for_save, self);
+  } else if (cmdline.settings.save && key) {
+    cmdline.settings.done_msg = g_strdup_printf (
+        "Saved setting '%s' successfully", key);
+    wp_settings_save (s, key, NULL, done, self);
+  } else if (cmdline.settings.save) {
+    cmdline.settings.done_msg = g_strdup ("Saved all settings");
+    wp_settings_save_all (s, NULL, done, self);
+  } else if (cmdline.settings.delete && key) {
+    cmdline.settings.done_msg = g_strdup_printf (
+        "Deleted setting '%s' successfully", key);
+    wp_settings_delete (s, key, NULL, done, self);
+  } else if (cmdline.settings.delete) {
+    cmdline.settings.done_msg = g_strdup ("Deleted all saved settings");
+    wp_settings_delete_all (s, NULL, done, self);
+  } else if (cmdline.settings.reset && key) {
+    cmdline.settings.done_msg = g_strdup_printf (
+        "Reset setting '%s' successfully", key);
+    wp_settings_reset (s, key, NULL, done, self);
+  } else if (cmdline.settings.reset) {
+    cmdline.settings.done_msg = g_strdup ("Reset all settings");
+    wp_settings_reset_all (s, NULL, done, self);
   } else {
-    g_assert_not_reached ();
+    cmdline.settings.done_msg = g_strdup_printf (
+        "Updated setting '%s' to: %s", key, val);
+    wp_settings_set (s, key, value, NULL, done, self);
   }
-
-  wp_connection_sync (wp_core_get_connection (self->core),
-      NULL, (GAsyncReadyCallback) async_quit, self);
-  return;
-
-out:
-  self->exit_code = 3;
-  g_main_loop_quit (self->loop);
 }
 
 /* set-log-level */

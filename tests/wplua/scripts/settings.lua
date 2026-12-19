@@ -102,7 +102,7 @@ function callback (obj, s, json)
     callback = false
 
     finish_activation = true
-    assert (Settings.set(setting, setting_value))
+    Settings.set(setting, setting_value)
     return
 
   elseif (json:is_string()) then
@@ -133,7 +133,7 @@ metadata_om:connect("objects-changed", function (om)
   setting_value = Json.Boolean (true)
   callback = false
 
-  assert (Settings.set(setting, setting_value))
+  Settings.set(setting, setting_value)
   assert (not callback)
 
   -- test #3
@@ -141,7 +141,7 @@ metadata_om:connect("objects-changed", function (om)
   setting_value = Json.Int (99)
   callback = false
 
-  assert (Settings.set(setting, setting_value))
+  Settings.set(setting, setting_value)
 
 end)
 

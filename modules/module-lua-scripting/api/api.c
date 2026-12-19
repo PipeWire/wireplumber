@@ -3772,90 +3772,152 @@ settings_get_saved (lua_State *L)
   return 1;
 }
 
+static void
+settings_change_done (WpSettings *s, GAsyncResult * res, GClosure * closure)
+{
+  g_autoptr (GError) error = NULL;
+  GValue val = G_VALUE_INIT;
+  int n_vals = 0;
+
+  if (!wp_settings_change_finish (s, res, &error)) {
+    if (!closure) {
+      wp_warning_object (s, "%s", error->message);
+      return;
+    }
+    wp_debug_object (s, "%s", error->message);
+    g_value_init (&val, G_TYPE_ERROR);
+    g_value_set_boxed (&val, error);
+    n_vals = 1;
+  }
+  if (!closure)
+    return;
+  g_closure_invoke (closure, NULL, n_vals, &val, NULL);
+  g_value_unset (&val);
+  g_closure_invalidate (closure);
+  g_closure_unref (closure);
+}
+
+/* the optional callback is called once the change is stored, or with an error
+   if it failed */
+static GAsyncReadyCallback
+settings_check_callback (lua_State *L, int idx, GClosure ** closure)
+{
+  *closure = luaL_opt (L, wplua_checkclosure, idx, NULL);
+  if (*closure)
+    g_closure_sink (g_closure_ref (*closure));
+  return (GAsyncReadyCallback) settings_change_done;
+}
+
+static void
+settings_check_plugin (lua_State *L, WpSettings * s, GClosure * closure)
+{
+  if (s)
+    return;
+  if (closure) {
+    g_closure_invalidate (closure);
+    g_closure_unref (closure);
+  }
+  luaL_error (L, "The settings plugin is not loaded");
+}
+
 static int
 settings_set (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
   WpSpaJson *val = wplua_checkboxed (L, 2, WP_TYPE_SPA_JSON);
+  GClosure *closure = NULL;
+  GAsyncReadyCallback cb = settings_check_callback (L, 3, &closure);
   g_autoptr (WpSettings) s = WP_SETTINGS (
       wp_plugin_find (get_wp_core (L), "settings-instance"));
-  if (s) {
-    lua_pushboolean (L, wp_settings_set (s, key, val));
-  } else {
-    lua_pushboolean (L, FALSE);
-  }
-  return 1;
+  settings_check_plugin (L, s, closure);
+  wp_settings_set (s, key, val, NULL, cb, closure);
+  return 0;
 }
 
 static int
 settings_reset (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
+  GClosure *closure = NULL;
+  GAsyncReadyCallback cb = settings_check_callback (L, 2, &closure);
   g_autoptr (WpSettings) s = WP_SETTINGS (
       wp_plugin_find (get_wp_core (L), "settings-instance"));
-  if (s) {
-    lua_pushboolean (L, wp_settings_reset (s, key));
-  } else {
-    lua_pushboolean (L, FALSE);
-  }
-  return 1;
+  settings_check_plugin (L, s, closure);
+  wp_settings_reset (s, key, NULL, cb, closure);
+  return 0;
 }
 
 static int
 settings_save (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
+  GClosure *closure = NULL;
+  GAsyncReadyCallback cb = settings_check_callback (L, 2, &closure);
   g_autoptr (WpSettings) s = WP_SETTINGS (
       wp_plugin_find (get_wp_core (L), "settings-instance"));
-  if (s) {
-    lua_pushboolean (L, wp_settings_save (s, key));
-  } else {
-    lua_pushboolean (L, FALSE);
-  }
-  return 1;
+  settings_check_plugin (L, s, closure);
+  wp_settings_save (s, key, NULL, cb, closure);
+  return 0;
 }
 
 static int
 settings_delete (lua_State *L)
 {
   const char *key = luaL_checkstring (L, 1);
+  GClosure *closure = NULL;
+  GAsyncReadyCallback cb = settings_check_callback (L, 2, &closure);
   g_autoptr (WpSettings) s = WP_SETTINGS (
       wp_plugin_find (get_wp_core (L), "settings-instance"));
-  if (s) {
-    lua_pushboolean (L, wp_settings_delete (s, key));
-  } else {
-    lua_pushboolean (L, FALSE);
-  }
-  return 1;
+  settings_check_plugin (L, s, closure);
+  wp_settings_delete (s, key, NULL, cb, closure);
+  return 0;
 }
 
 static int
 settings_reset_all (lua_State *L)
 {
+  GClosure *closure = NULL;
+  GAsyncReadyCallback cb = settings_check_callback (L, 1, &closure);
   g_autoptr (WpSettings) s = WP_SETTINGS (
       wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s)
-    wp_settings_reset_all (s);
+    wp_settings_reset_all (s, NULL, cb, closure);
+  else if (closure) {
+    g_closure_invalidate (closure);
+    g_closure_unref (closure);
+  }
   return 0;
 }
 
 static int
 settings_save_all (lua_State *L)
 {
+  GClosure *closure = NULL;
+  GAsyncReadyCallback cb = settings_check_callback (L, 1, &closure);
   g_autoptr (WpSettings) s = WP_SETTINGS (
       wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s)
-    wp_settings_save_all (s);
+    wp_settings_save_all (s, NULL, cb, closure);
+  else if (closure) {
+    g_closure_invalidate (closure);
+    g_closure_unref (closure);
+  }
   return 0;
 }
 
 static int
 settings_delete_all (lua_State *L)
 {
+  GClosure *closure = NULL;
+  GAsyncReadyCallback cb = settings_check_callback (L, 1, &closure);
   g_autoptr (WpSettings) s = WP_SETTINGS (
       wp_plugin_find (get_wp_core (L), "settings-instance"));
   if (s)
-    wp_settings_delete_all (s);
+    wp_settings_delete_all (s, NULL, cb, closure);
+  else if (closure) {
+    g_closure_invalidate (closure);
+    g_closure_unref (closure);
+  }
   return 0;
 }
 

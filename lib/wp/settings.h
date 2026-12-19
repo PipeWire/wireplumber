@@ -141,26 +141,68 @@ WP_API
 WpSettingsSpec * wp_settings_get_spec (WpSettings *self, const gchar *name);
 
 WP_API
-gboolean wp_settings_set (WpSettings *self, const gchar *name,
-    WpSpaJson *value);
+void wp_settings_set (WpSettings *self, const gchar *name,
+    WpSpaJson *value, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data);
 
 WP_API
-gboolean wp_settings_reset (WpSettings *self, const char *name);
+void wp_settings_set_closure (WpSettings *self, const gchar *name,
+    WpSpaJson *value, GCancellable * cancellable, GClosure * closure);
 
 WP_API
-gboolean wp_settings_save (WpSettings *self, const char *name);
+void wp_settings_reset (WpSettings *self, const char *name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data);
 
 WP_API
-gboolean wp_settings_delete (WpSettings *self, const char *name);
+void wp_settings_reset_closure (WpSettings *self, const char *name,
+    GCancellable * cancellable, GClosure * closure);
 
 WP_API
-void wp_settings_reset_all (WpSettings *self);
+void wp_settings_save (WpSettings *self, const char *name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data);
 
 WP_API
-void wp_settings_save_all (WpSettings *self);
+void wp_settings_save_closure (WpSettings *self, const char *name,
+    GCancellable * cancellable, GClosure * closure);
 
 WP_API
-void wp_settings_delete_all (WpSettings *self);
+void wp_settings_delete (WpSettings *self, const char *name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data);
+
+WP_API
+void wp_settings_delete_closure (WpSettings *self, const char *name,
+    GCancellable * cancellable, GClosure * closure);
+
+WP_API
+void wp_settings_reset_all (WpSettings *self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data);
+
+WP_API
+void wp_settings_reset_all_closure (WpSettings *self, GCancellable * cancellable,
+    GClosure * closure);
+
+WP_API
+void wp_settings_save_all (WpSettings *self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data);
+
+WP_API
+void wp_settings_save_all_closure (WpSettings *self, GCancellable * cancellable,
+    GClosure * closure);
+
+WP_API
+void wp_settings_delete_all (WpSettings *self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data);
+
+WP_API
+void wp_settings_delete_all_closure (WpSettings *self, GCancellable * cancellable,
+    GClosure * closure);
+
+WP_API
+gboolean wp_settings_change_finish (WpSettings *self, GAsyncResult * res,
+    GError ** error);
 
 WP_API
 WpIterator * wp_settings_new_iterator (WpSettings *self);

@@ -119,29 +119,33 @@ Changing settings
    ``wpctl settings`` and other clients do. These functions exist for scripts
    that implement such a control interface.
 
-.. function:: Settings.set(name, value)
+.. function:: Settings.set(name, value, callback)
 
    Binds :c:func:`wp_settings_set`
 
    Changes the current value of a setting. The change is not persistent unless
    :func:`Settings.save` is also called.
 
+   The new value is returned by :func:`Settings.get` once the change comes back
+   from the PipeWire server, and then *callback* is called. The same applies to
+   :func:`Settings.reset`, :func:`Settings.save` and :func:`Settings.delete`.
+
    :param string name: the name of the setting
    :param Json value: the new value
-   :returns: true if the setting was changed, false otherwise
-   :rtype: boolean
+   :param function callback: *(optional)* called once the change is stored, or
+     with an error if the change failed
 
-.. function:: Settings.reset(name)
+.. function:: Settings.reset(name, callback)
 
    Binds :c:func:`wp_settings_reset`
 
    Resets a setting to the default value declared in the schema.
 
    :param string name: the name of the setting
-   :returns: true on success, false otherwise
-   :rtype: boolean
+   :param function callback: *(optional)* called once the change is stored, or
+     with an error if the change failed
 
-.. function:: Settings.save(name)
+.. function:: Settings.save(name, callback)
 
    Binds :c:func:`wp_settings_save`
 
@@ -149,36 +153,45 @@ Changing settings
    time WirePlumber starts.
 
    :param string name: the name of the setting
-   :returns: true on success, false otherwise
-   :rtype: boolean
+   :param function callback: *(optional)* called once the change is stored, or
+     with an error if the change failed
 
-.. function:: Settings.delete(name)
+.. function:: Settings.delete(name, callback)
 
    Binds :c:func:`wp_settings_delete`
 
    Deletes the persisted value of a setting. The current value is not changed.
 
    :param string name: the name of the setting
-   :returns: true on success, false otherwise
-   :rtype: boolean
+   :param function callback: *(optional)* called once the change is stored, or
+     with an error if the change failed
 
-.. function:: Settings.reset_all()
+.. function:: Settings.reset_all(callback)
 
    Binds :c:func:`wp_settings_reset_all`
 
    Resets all settings to their default values.
 
-.. function:: Settings.save_all()
+   :param function callback: *(optional)* called with an error, if any, once
+     the changes are stored
+
+.. function:: Settings.save_all(callback)
 
    Binds :c:func:`wp_settings_save_all`
 
    Persists the current value of all settings.
 
-.. function:: Settings.delete_all()
+   :param function callback: *(optional)* called with an error, if any, once
+     the changes are stored
+
+.. function:: Settings.delete_all(callback)
 
    Binds :c:func:`wp_settings_delete_all`
 
    Deletes the persisted values of all settings.
+
+   :param function callback: *(optional)* called with an error, if any, once
+     the changes are stored
 
 Reacting to changes
 -------------------
