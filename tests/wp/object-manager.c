@@ -484,6 +484,43 @@ test_om_iterate_remove (TestFixture *f, gconstpointer user_data)
       WP_CONSTRAINT_TYPE_G_PROPERTY, "name", "=s", "1234", NULL));
 }
 
+static void
+test_om_setup_no_connect (TestFixture *self, gconstpointer user_data)
+{
+  wp_base_test_fixture_setup (&self->base, WP_BASE_TEST_FLAG_DONT_CONNECT);
+}
+
+static void
+test_om_count_objects (WpObjectManager *om, GAsyncResult *res, guint *n_objects)
+{
+  g_assert_true (wp_object_activate_finish (WP_OBJECT (om), res, NULL));
+  *n_objects = wp_object_manager_get_n_objects (om);
+}
+
+static void
+test_om_install_before_connect (TestFixture *f, gconstpointer user_data)
+{
+  WpCore *core = f->base.core;
+  g_autoptr (WpObjectManager) om = NULL;
+  guint n_objects = G_MAXUINT;
+
+  om = wp_object_manager_new (core);
+  wp_object_manager_add_interest (om, WP_TYPE_FACTORY, NULL);
+  wp_object_manager_add_interest (om, WP_TYPE_CLIENT, NULL);
+  wp_object_activate (WP_OBJECT (om), WP_OBJECT_MANAGER_FEATURE_INSTALLED,
+      NULL, (GAsyncReadyCallback) test_om_count_objects, &n_objects);
+  test_object_activate (&f->base, WP_OBJECT (core), WP_CORE_FEATURE_CONNECTED);
+  while (n_objects == G_MAXUINT)
+    g_main_context_iteration (f->base.context, TRUE);
+
+  /* it had all the objects already when it was installed */
+  g_assert_cmpuint (n_objects, >, 0);
+  wp_connection_sync (wp_core_get_connection (core), NULL,
+      (GAsyncReadyCallback) test_core_done_cb, &f->base);
+  g_main_loop_run (f->base.loop);
+  g_assert_cmpuint (wp_object_manager_get_n_objects (om), ==, n_objects);
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -502,6 +539,9 @@ main (gint argc, gchar *argv[])
       test_om_setup, test_om_interest_associated_validate, test_om_teardown);
   g_test_add ("/wp/om/iterate-remove", TestFixture, NULL,
       test_om_setup, test_om_iterate_remove, test_om_teardown);
+  g_test_add ("/wp/om/install-before-connect", TestFixture, NULL,
+      test_om_setup_no_connect, test_om_install_before_connect,
+      test_om_teardown);
 
   return g_test_run ();
 }

@@ -735,9 +735,8 @@ wp_object_manager_maybe_objects_changed (WpObjectManager * self)
    * - there are no pending objects
    * - !changed: there was no object added
    * - !installed: not already installed
-   * - the registry does not have pending globals; these may be interesting
-   * to our object manager, so let's wait a bit until they are released
-   * and re-evaluate again later
+   * - the registry does not have pending globals; more of them may still
+   * appear, so let's wait a bit and re-evaluate again later
    * - the registry has globals; if we are on early startup where we don't
    * have any globals yet, wait...
    */

@@ -42,8 +42,7 @@ WP_DEFINE_LOCAL_LOG_TOPIC ("wp-registry")
  *
  * 1) Globals of the PipeWire registry. The WpGlobal owns its WpGlobalProxy,
  *    which object managers create only if they are interested in the global,
- *    until the global is removed. New globals are kept in tmp_globals and
- *    exposed together from an idle callback.
+ *    until the global is removed.
  *
  * 2) Local objects, such as WpPlugin, which have no global. The registry
  *    owns a reference on them for as long as the core is alive.
@@ -61,7 +60,7 @@ struct _WpRegistry
   struct spa_hook proxy_listener;
 
   GPtrArray *globals; // element-type: WpGlobal*
-  GPtrArray *tmp_globals; // element-type: WpGlobal*
+  GSource *new_globals_source; // set while new globals may still appear
   GPtrArray *objects; // element-type: GObject*
   GPtrArray *object_managers; // element-type: WpObjectManager*
   GPtrArray *features; // element-type: gchar*
@@ -161,17 +160,6 @@ registry_global_remove (void *data, uint32_t id)
   if (id < self->globals->len)
     global = g_ptr_array_index (self->globals, id);
 
-  /* if not found, look in the tmp_globals, as it may still not be exposed */
-  if (!global) {
-    for (guint i = 0; i < self->tmp_globals->len; i++) {
-      WpGlobal *g = g_ptr_array_index (self->tmp_globals, i);
-      if (g->id == id) {
-        global = g;
-        break;
-      }
-    }
-  }
-
   g_return_if_fail (global);
 
   g_autoptr (WpCore) core = wp_registry_get_core (self);
@@ -209,8 +197,6 @@ wp_registry_init (WpRegistry *self)
 
   self->globals =
       g_ptr_array_new_with_free_func ((GDestroyNotify) wp_global_unref);
-  self->tmp_globals =
-      g_ptr_array_new_with_free_func ((GDestroyNotify) wp_global_unref);
   self->objects = g_ptr_array_new_with_free_func (g_object_unref);
   self->object_managers = g_ptr_array_new ();
   self->features = g_ptr_array_new_with_free_func (g_free);
@@ -232,8 +218,10 @@ wp_registry_finalize (GObject * object)
     g_object_weak_unref (om, object_manager_destroyed, self);
   }
 
+  if (self->new_globals_source)
+    g_source_destroy (self->new_globals_source);
+  g_clear_pointer (&self->new_globals_source, g_source_unref);
   g_clear_pointer (&self->globals, g_ptr_array_unref);
-  g_clear_pointer (&self->tmp_globals, g_ptr_array_unref);
   g_clear_pointer (&self->objects, g_ptr_array_unref);
   g_clear_pointer (&self->object_managers, g_ptr_array_unref);
   g_clear_pointer (&self->features, g_ptr_array_unref);
@@ -339,12 +327,12 @@ wp_registry_mark_feature_provided (WpRegistry * self, const gchar * feature)
   g_ptr_array_add (self->features, g_strdup (feature));
 }
 
-/* TRUE if there are globals that have not been exposed yet, or if no globals
-   have appeared at all yet (early startup) */
+/* TRUE if more new globals may still appear, or if no globals have appeared
+   at all yet (early startup) */
 gboolean
 wp_registry_has_pending_globals (WpRegistry * self)
 {
-  return self->tmp_globals->len != 0 || self->globals->len == 0;
+  return self->new_globals_source || self->globals->len == 0;
 }
 
 void
@@ -450,72 +438,20 @@ wp_registry_detach (WpRegistry *self)
       there is a proxy that owns a ref on it, but global->registry is set
       to NULL, so there is no further interference */
   }
-
-  /* drop tmp globals as well */
-  while (self->tmp_globals->len > 0) {
-    g_autoptr (WpGlobal) global = g_ptr_array_steal_index_fast (
-        self->tmp_globals, self->tmp_globals->len - 1);
-    wp_global_remove (global);
-  }
 }
 
+/* called once all the globals that appeared together are added */
 static gboolean
-expose_tmp_globals (WpCore *core)
+on_new_globals_added (WpCore * core)
 {
   WpRegistry *self = wp_core_get_registry (core);
-  g_autoptr (GPtrArray) tmp_globals = NULL;
-  g_autoptr (GPtrArray) object_managers = NULL;
+  g_autoptr (GPtrArray) object_managers = copy_object_managers (self);
 
-  /* steal the tmp_globals list and replace it with an empty one */
-  tmp_globals = self->tmp_globals;
-  self->tmp_globals =
-      g_ptr_array_new_with_free_func ((GDestroyNotify) wp_global_unref);
+  g_clear_pointer (&self->new_globals_source, g_source_unref);
 
-  wp_debug_object (core, "exposing %u new globals", tmp_globals->len);
-
-  /* traverse in the order that the globals appeared on the registry */
-  for (guint i = 0; i < tmp_globals->len; i++) {
-    WpGlobal *g = g_ptr_array_index (tmp_globals, i);
-
-    /* if global was already removed, drop it */
-    if (g->id == SPA_ID_INVALID)
-      continue;
-
-    g_return_val_if_fail (self->globals->len <= g->id ||
-        g_ptr_array_index (self->globals, g->id) == NULL, G_SOURCE_REMOVE);
-
-    /* set the registry, so that wp_global_remove() can work full-scale */
-    g->registry = self;
-
-    /* store it in the globals list */
-    if (self->globals->len <= g->id)
-      g_ptr_array_set_size (self->globals, g->id + 1);
-    g_ptr_array_index (self->globals, g->id) = wp_global_ref (g);
-  }
-
-  object_managers = copy_object_managers (self);
-
-  /* notify object managers */
-  for (guint i = 0; i < object_managers->len; i++) {
-    WpObjectManager *om = g_ptr_array_index (object_managers, i);
-
-    /* the new globals may also make older ones match */
-    if (wp_object_manager_recheck_referenced (om, FALSE)) {
-      wp_object_manager_maybe_objects_changed (om);
-      continue;
-    }
-
-    for (guint i = 0; i < tmp_globals->len; i++) {
-      WpGlobal *g = g_ptr_array_index (tmp_globals, i);
-
-      /* if global was already removed, drop it */
-      if (g->id == SPA_ID_INVALID)
-        continue;
-
-      wp_object_manager_add_global (om, g);
-    }
-    wp_object_manager_maybe_objects_changed (om);
-  }
+  for (guint i = 0; i < object_managers->len; i++)
+    wp_object_manager_maybe_objects_changed (
+        g_ptr_array_index (object_managers, i));
 
   return G_SOURCE_REMOVE;
 }
@@ -526,8 +462,11 @@ prepare_new_global (WpRegistry * self, guint32 id, guint32 permissions,
 {
   g_autoptr (WpGlobal) global = NULL;
   g_autoptr (WpCore) core = wp_registry_get_core (self);
+  g_autoptr (GPtrArray) object_managers = NULL;
 
   g_return_if_fail (core);
+  g_return_if_fail (self->globals->len <= id ||
+      g_ptr_array_index (self->globals, id) == NULL);
 
   wp_debug_object (core, "new WpGlobal:%u type:%s", id, g_type_name (type));
 
@@ -537,18 +476,30 @@ prepare_new_global (WpRegistry * self, guint32 id, guint32 permissions,
   global->permissions = permissions;
   global->properties = props ?
       wp_properties_new_copy_dict (props) : wp_properties_new_empty ();
-  g_ptr_array_add (self->tmp_globals, wp_global_ref (global));
+  global->registry = self;
 
   /* ensure we have 'object.id' so that we can filter by id on object managers */
   wp_properties_setf (global->properties, PW_KEY_OBJECT_ID, "%u", global->id);
 
-  /* schedule exposing when adding the first global */
-  if (self->tmp_globals->len == 1) {
-    WpMainContext *wp_ctx =
-        wp_core_get_main_context (core);
-    wp_context_idle_add_closure (WP_CONTEXT (wp_ctx),
-        NULL,
-        g_cclosure_new_object (G_CALLBACK (expose_tmp_globals), G_OBJECT (core)));
+  /* store it in the globals list */
+  if (self->globals->len <= id)
+    g_ptr_array_set_size (self->globals, id + 1);
+  g_ptr_array_index (self->globals, id) = wp_global_ref (global);
+
+  if (!self->new_globals_source)
+    wp_context_idle_add_closure (WP_CONTEXT (wp_core_get_main_context (core)),
+        &self->new_globals_source, g_cclosure_new_object (
+            G_CALLBACK (on_new_globals_added), G_OBJECT (core)));
+
+  object_managers = copy_object_managers (self);
+
+  /* notify object managers */
+  for (guint i = 0; i < object_managers->len; i++) {
+    WpObjectManager *om = g_ptr_array_index (object_managers, i);
+
+    /* the new global may also make older ones match */
+    if (!wp_object_manager_recheck_referenced (om, FALSE))
+      wp_object_manager_add_global (om, global);
   }
 }
 
@@ -738,9 +689,8 @@ wp_global_remove (WpGlobal *global)
 
   /* It's possible to receive consecutive {add, remove, add} events for the
    * same id. Since the WpGlobal might not be destroyed immediately below,
-   * (e.g. it's in tmp_globals list), we must invalidate the id now, so that
-   * this WpGlobal is not used in reference to objects added later.
-   */
+   * (e.g. a proxy holds a ref on it), we must invalidate the id now, so that
+   * this WpGlobal is not used in reference to objects added later */
   global->id = SPA_ID_INVALID;
   wp_properties_setf (global->properties, PW_KEY_OBJECT_ID, NULL);
 
