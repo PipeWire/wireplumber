@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <pipewire/impl.h>
 #include <pipewire/pipewire.h>
+#include <spa/utils/result.h>
 #include <pipewire/extensions/metadata.h>
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-metadata")
@@ -142,9 +143,211 @@ struct _WpMetadata
   struct spa_hook listener;
   struct pw_array metadata;
   gboolean listener_added;
+  GQueue pending_changes;
 };
 
 G_DEFINE_TYPE (WpMetadata, wp_metadata, WP_TYPE_GLOBAL_PROXY)
+
+/* a change waiting to come back from PipeWire; the changes are completed in
+   the order they are made, so that a callback also means that all the earlier
+   changes are stored */
+typedef struct _PendingChange PendingChange;
+struct _PendingChange
+{
+  WpMetadata *metadata;
+  guint32 subject;  /* PW_ID_ANY for wp_metadata_clear() */
+  gchar *key;
+  gchar *value;
+  gint seq;         /* the seq of the request, which its error carries */
+  gboolean stored;
+  GTask *task;
+  GClosure *closure;
+};
+
+static PendingChange *
+pending_change_new (WpMetadata * self, guint32 subject, const gchar * key,
+    const gchar * value, GCancellable * cancellable, GClosure * closure)
+{
+  PendingChange *pc = g_slice_new0 (PendingChange);
+
+  pc->metadata = self;
+  pc->subject = subject;
+  pc->key = g_strdup (key);
+  pc->value = g_strdup (value);
+  g_closure_sink (g_closure_ref (closure));
+  if (G_CLOSURE_NEEDS_MARSHAL (closure))
+    g_closure_set_marshal (closure, g_cclosure_marshal_VOID__OBJECT);
+  pc->task = g_task_new (self, cancellable, NULL, NULL);
+  pc->closure = closure;
+  return pc;
+}
+
+static void
+pending_change_free (PendingChange * pc)
+{
+  g_clear_pointer (&pc->closure, g_closure_unref);
+  g_clear_object (&pc->task);
+  g_clear_pointer (&pc->key, g_free);
+  g_clear_pointer (&pc->value, g_free);
+  g_slice_free (PendingChange, pc);
+}
+
+static void
+complete_pending_change (PendingChange * pc, GError * error)
+{
+  GValue values[2] = { G_VALUE_INIT, G_VALUE_INIT };
+
+  if (error)
+    g_task_return_error (pc->task, error);
+  else
+    g_task_return_boolean (pc->task, TRUE);
+
+  /* the task has no callback, so the closure is invoked right away */
+  g_value_init (&values[0], G_TYPE_OBJECT);
+  g_value_init (&values[1], G_TYPE_OBJECT);
+  g_value_set_object (&values[0], pc->metadata);
+  g_value_set_object (&values[1], pc->task);
+  g_closure_invoke (pc->closure, NULL, 2, values, NULL);
+  g_value_unset (&values[0]);
+  g_value_unset (&values[1]);
+
+  pending_change_free (pc);
+}
+
+static gboolean
+has_subject (WpMetadata * self, guint32 subject)
+{
+  g_autoptr (WpIterator) it = wp_metadata_new_iterator (self, subject);
+  g_auto (GValue) item = G_VALUE_INIT;
+  return wp_iterator_next (it, &item);
+}
+
+static void
+complete_stored_changes (WpMetadata * self)
+{
+  PendingChange *pc;
+
+  /* clearing is also done if there is nothing left to clear, as PipeWire then
+     sends no change */
+  while ((pc = g_queue_peek_head (&self->pending_changes)) &&
+      (pc->stored || (!pc->key && !has_subject (self, pc->subject)))) {
+    g_queue_remove (&self->pending_changes, pc);
+    complete_pending_change (pc, NULL);
+  }
+}
+
+/* marks the change that this event stores */
+static void
+check_pending_changes_for_event (WpMetadata * self, guint32 subject,
+    const gchar * key, const gchar * value)
+{
+  for (GList *l = self->pending_changes.head; l; l = l->next) {
+    PendingChange *pc = l->data;
+    if (pc->stored)
+      continue;
+    if (key) {
+      if (pc->subject == subject && !g_strcmp0 (pc->key, key) &&
+          !g_strcmp0 (pc->value, value)) {
+        pc->stored = TRUE;
+        break;
+      }
+    } else {
+      /* clearing a subject unsets each of its keys */
+      if (pc->subject == subject && !pc->value)
+        pc->stored = TRUE;
+    }
+  }
+  complete_stored_changes (self);
+}
+
+/* a change that PipeWire refuses never comes back, so it fails with the
+   error of its request */
+static void
+wp_metadata_error (WpProxy * proxy, gint seq, gint res, const gchar * message)
+{
+  WpMetadata *self = WP_METADATA (proxy);
+
+  for (GList *l = self->pending_changes.head; l; l = l->next) {
+    PendingChange *pc = l->data;
+    if (pc->seq == seq) {
+      g_queue_remove (&self->pending_changes, pc);
+      complete_pending_change (pc, g_error_new (G_IO_ERROR,
+          g_io_error_from_errno (-res), "%s", message));
+      break;
+    }
+  }
+  complete_stored_changes (self);
+}
+
+/* whether key has value once the earlier changes are applied */
+static gboolean
+expect_stored (WpMetadata * self, guint32 subject, const gchar * key,
+    const gchar * type, const gchar * value)
+{
+  const gchar *t = NULL;
+  const gchar *v = wp_metadata_find (self, subject, key, &t);
+  gboolean same_type = !value || !type || !g_strcmp0 (t, type);
+
+  for (GList *l = self->pending_changes.head; l; l = l->next) {
+    PendingChange *other = l->data;
+    if (other->subject == PW_ID_ANY ||
+        (other->subject == subject && !other->key)) {
+      v = NULL;
+      same_type = TRUE;
+    } else if (other->subject == subject && !g_strcmp0 (other->key, key)) {
+      v = other->value;
+      same_type = TRUE;
+    }
+  }
+  return !g_strcmp0 (v, value) && same_type;
+}
+
+/* whether nothing is stored for subject, or at all for PW_ID_ANY, once the
+   earlier changes are applied */
+static gboolean
+expect_empty (WpMetadata * self, guint32 subject)
+{
+  struct item *item;
+
+  pw_array_for_each (item, &self->metadata) {
+    if ((subject == PW_ID_ANY || item->subject == subject) &&
+        !expect_stored (self, item->subject, item->key, NULL, NULL))
+      return FALSE;
+  }
+  for (GList *l = self->pending_changes.head; l; l = l->next) {
+    PendingChange *other = l->data;
+    if (other->key && other->value &&
+        (subject == PW_ID_ANY || other->subject == subject) &&
+        !expect_stored (self, other->subject, other->key, NULL, NULL))
+      return FALSE;
+  }
+  return TRUE;
+}
+
+/* adds a change, which is already stored if it changes nothing after the
+   earlier changes, as PipeWire then sends no change */
+static void
+pending_change_add (WpMetadata * self, gint res, guint32 subject,
+    const gchar * key, const gchar * type, const gchar * value,
+    GCancellable * cancellable, GClosure * closure)
+{
+  PendingChange *pc = pending_change_new (self, subject, key, value,
+      cancellable, closure);
+
+  /* a change that could not be sent fails right away */
+  if (res < 0) {
+    complete_pending_change (pc, g_error_new (G_IO_ERROR,
+        g_io_error_from_errno (-res), "Failed to change the metadata: %s",
+        spa_strerror (res)));
+    return;
+  }
+
+  pc->seq = SPA_RESULT_ASYNC_SEQ (res);
+  pc->stored = key ? expect_stored (self, subject, key, type, value) :
+      expect_empty (self, subject);
+  g_queue_push_tail (&self->pending_changes, pc);
+  complete_stored_changes (self);
+}
 
 static void
 wp_metadata_init (WpMetadata * self)
@@ -157,6 +360,7 @@ wp_metadata_finalize (GObject * object)
 {
   WpMetadata *self = WP_METADATA (object);
 
+  g_warn_if_fail (g_queue_is_empty (&self->pending_changes));
   pw_array_clear (&self->metadata);
 
   G_OBJECT_CLASS (wp_metadata_parent_class)->finalize (object);
@@ -223,6 +427,7 @@ metadata_event_property (void *object, uint32_t subject, const char *key,
       g_signal_emit (self, signals[SIGNAL_CHANGED], 0, subject, NULL, NULL,
           NULL);
     }
+    check_pending_changes_for_event (self, subject, NULL, NULL);
     return 0;
   }
 
@@ -250,6 +455,7 @@ metadata_event_property (void *object, uint32_t subject, const char *key,
   }
 
   g_signal_emit (self, signals[SIGNAL_CHANGED], 0, subject, key, type, value);
+  check_pending_changes_for_event (self, subject, key, value);
   return 0;
 }
 
@@ -295,6 +501,7 @@ static void
 wp_metadata_pw_proxy_destroyed (WpProxy * proxy)
 {
   WpMetadata *self = WP_METADATA (proxy);
+  PendingChange *pc;
 
   /* Remove listener and clear items */
   if (self->listener_added) {
@@ -305,6 +512,13 @@ wp_metadata_pw_proxy_destroyed (WpProxy * proxy)
 
   /* Remove DATA feature */
   wp_object_update_features (WP_OBJECT (self), 0, WP_METADATA_FEATURE_DATA);
+
+  /* No change will come back anymore, so complete any pending changes */
+  while ((pc = g_queue_peek_head (&self->pending_changes))) {
+    g_queue_remove (&self->pending_changes, pc);
+    complete_pending_change (pc, g_error_new (WP_DOMAIN_LIBRARY,
+        WP_LIBRARY_ERROR_OPERATION_FAILED, "The metadata proxy was destroyed"));
+  }
 
   WP_PROXY_CLASS (wp_metadata_parent_class)->pw_proxy_destroyed (proxy);
 }
@@ -326,6 +540,7 @@ wp_metadata_class_init (WpMetadataClass * klass)
   proxy_class->pw_iface_version = PW_VERSION_METADATA;
   proxy_class->pw_proxy_created = wp_metadata_pw_proxy_created;
   proxy_class->pw_proxy_destroyed = wp_metadata_pw_proxy_destroyed;
+  proxy_class->error = wp_metadata_error;
 
   signals[SIGNAL_CHANGED] = g_signal_new ("changed", G_TYPE_FROM_CLASS (klass),
       G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 4,
@@ -623,23 +838,128 @@ wp_metadata_find (WpMetadata * self, guint32 subject, const gchar * key,
  *   \a subject
  * \param type (nullable): the type of the value; NULL is synonymous to "string"
  * \param value (nullable): the value to set, or NULL to unset the given \a key
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call when
+ *   the value is stored
+ * \param user_data (closure): data for \a callback
  */
 void
 wp_metadata_set (WpMetadata * self, guint32 subject,
-    const gchar * key, const gchar * type, const gchar * value)
+    const gchar * key, const gchar * type, const gchar * value,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data)
 {
-  pw_metadata_set_property (self->iface, subject, key, type, value);
+  g_return_if_fail (callback);
+
+  wp_metadata_set_closure (self, subject, key, type, value, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Sets the metadata associated with the given \a subject and \a key,
+ * invoking \a closure once the value is stored.
+ *
+ * PipeWire does not confirm the change, so the value is stored once its change
+ * comes back, or right away if it is already stored. The closures are invoked
+ * in the order of the changes, so that all the earlier changes are stored too.
+ * If PipeWire refuses the change, for example because the client is not
+ * allowed to change \a subject, \a closure is invoked with the error.
+ *
+ * \ingroup wpmetadata
+ * \param self the metadata object
+ * \param subject the subject id for which this metadata property is being set
+ * \param key (nullable): the key to set, or NULL to remove all metadata for
+ *   \a subject
+ * \param type (nullable): the type of the value; NULL is synonymous to "string"
+ * \param value (nullable): the value to set, or NULL to unset the given \a key
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when the value is
+ *   stored; call wp_metadata_change_finish() from it
+ */
+void
+wp_metadata_set_closure (WpMetadata * self, guint32 subject,
+    const gchar * key, const gchar * type, const gchar * value,
+    GCancellable * cancellable, GClosure * closure)
+{
+  gint res = -ENOTCONN;
+
+  g_return_if_fail (WP_IS_METADATA (self));
+  g_return_if_fail (closure);
+
+  if (self->iface)
+    res = pw_metadata_set_property (self->iface, subject, key, type, value);
+
+  pending_change_add (self, res, subject, key, type, value, cancellable,
+      closure);
 }
 
 /*!
  * \brief Clears permanently all stored metadata.
  * \ingroup wpmetadata
  * \param self the metadata object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param callback (scope async)(closure user_data): a function to call when
+ *   all the metadata is removed
+ * \param user_data (closure): data for \a callback
  */
 void
-wp_metadata_clear (WpMetadata * self)
+wp_metadata_clear (WpMetadata * self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data)
 {
-  pw_metadata_clear (self->iface);
+  g_return_if_fail (callback);
+
+  wp_metadata_clear_closure (self, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Clears permanently all stored metadata, invoking \a closure once
+ * it is removed.
+ *
+ * The metadata is removed once no value is stored anymore, or right away if
+ * none is stored; see wp_metadata_set_closure() about the order of the
+ * closures.
+ *
+ * \ingroup wpmetadata
+ * \param self the metadata object
+ * \param cancellable (nullable): a cancellable for the async operation
+ * \param closure (transfer floating): a closure to invoke when all the
+ *   metadata is removed; call wp_metadata_change_finish() from it
+ */
+void
+wp_metadata_clear_closure (WpMetadata * self, GCancellable * cancellable,
+    GClosure * closure)
+{
+  gint res = -ENOTCONN;
+
+  g_return_if_fail (WP_IS_METADATA (self));
+  g_return_if_fail (closure);
+
+  if (self->iface)
+    res = pw_metadata_clear (self->iface);
+
+  pending_change_add (self, res, PW_ID_ANY, NULL, NULL, NULL, cancellable,
+      closure);
+}
+
+/*!
+ * \brief Finishes the operation started by wp_metadata_set() or
+ * wp_metadata_clear()
+ *
+ * \ingroup wpmetadata
+ * \param self the metadata object
+ * \param res the async result
+ * \param error (out)(optional): the reported error of the operation, if any
+ * \returns TRUE if the value is stored, FALSE if there was an error
+ */
+gboolean
+wp_metadata_change_finish (WpMetadata * self, GAsyncResult * res,
+    GError ** error)
+{
+  g_return_val_if_fail (WP_IS_METADATA (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (res, self), FALSE);
+
+  return g_task_propagate_boolean (G_TASK (res), error);
 }
 
 /*!

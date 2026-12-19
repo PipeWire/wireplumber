@@ -183,6 +183,18 @@ async_quit (WpConnection * connection, GAsyncResult *res, WpCtl * self)
   g_main_loop_quit (self->loop);
 }
 
+/* a refused change fails before the sync that quits completes */
+static void
+on_metadata_set (WpMetadata * m, GAsyncResult * res, WpCtl * self)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (!wp_metadata_change_finish (m, res, &error)) {
+    fprintf (stderr, "%s\n", error->message);
+    self->exit_code = 3;
+  }
+}
+
 #define DEFAULT_AUDIO_SINK_ID ((guint64)1 << 32)
 #define DEFAULT_AUDIO_SOURCE_ID ((guint64)1 << 33)
 #define DEFAULT_VIDEO_SOURCE_ID ((guint64)1 << 34)
@@ -3029,10 +3041,12 @@ set_log_level_run (WpCtl * self)
         if (client_id == SPA_ID_INVALID)
           continue;
 
-        wp_metadata_set (settings, client_id, "log.level", "", cmdline.set_log_level.level);
+        wp_metadata_set (settings, client_id, "log.level", "", cmdline.set_log_level.level,
+            NULL, (GAsyncReadyCallback) on_metadata_set, self);
       }
   } else {
-    wp_metadata_set (settings, cmdline.set_log_level.id, "log.level", "", cmdline.set_log_level.level);
+    wp_metadata_set (settings, cmdline.set_log_level.id, "log.level", "", cmdline.set_log_level.level,
+        NULL, (GAsyncReadyCallback) on_metadata_set, self);
   }
 
   wp_connection_sync (wp_core_get_connection (self->core),

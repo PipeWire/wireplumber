@@ -1330,6 +1330,33 @@ metadata_find (lua_State *L)
   return 2;
 }
 
+static void
+metadata_set_done (WpMetadata *m, GAsyncResult * res, GClosure * closure)
+{
+  g_autoptr (GError) error = NULL;
+  GValue val[2] = { G_VALUE_INIT, G_VALUE_INIT };
+  int n_vals = 1;
+
+  if (!wp_metadata_change_finish (m, res, &error)) {
+    if (!closure) {
+      wp_warning_object (m, "%s", error->message);
+      return;
+    }
+    wp_debug_object (m, "%s", error->message);
+    g_value_init (&val[1], G_TYPE_ERROR);
+    g_value_set_boxed (&val[1], error);
+    n_vals = 2;
+  }
+  if (!closure)
+    return;
+  g_value_init_from_instance (&val[0], m);
+  g_closure_invoke (closure, NULL, n_vals, val, NULL);
+  g_value_unset (&val[0]);
+  g_value_unset (&val[1]);
+  g_closure_invalidate (closure);
+  g_closure_unref (closure);
+}
+
 static int
 metadata_set (lua_State *L)
 {
@@ -1338,7 +1365,11 @@ metadata_set (lua_State *L)
   const char *key = luaL_opt (L, luaL_checkstring, 3, NULL);
   const char *type = luaL_opt (L, luaL_checkstring, 4, NULL);
   const char *value = luaL_opt (L, luaL_checkstring, 5, NULL);
-  wp_metadata_set (metadata, subject, key, type, value);
+  GClosure * closure = luaL_opt (L, wplua_checkclosure, 6, NULL);
+  if (closure)
+    g_closure_sink (g_closure_ref (closure));
+  wp_metadata_set (metadata, subject, key, type, value, NULL,
+      (GAsyncReadyCallback) metadata_set_done, closure);
   return 0;
 }
 

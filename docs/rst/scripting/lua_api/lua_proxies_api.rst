@@ -77,6 +77,9 @@ asking a PipeWire factory to make one.
    ``clear (self)``, which removes all its values. Values set before
    activating it become its initial values.
 
+   Unlike on a metadata proxy, ``set`` takes no callback: its change is
+   visible to ``find`` as soon as it returns.
+
    Other clients see its changes through a metadata proxy of its global, once
    the PipeWire server sends them back.
 
@@ -355,7 +358,7 @@ contain the following methods:
    :returns: the value for this metadata key, the type of the value
    :rtype: string, string
 
-.. function:: Metadata.set(self, subject, key, type, value)
+.. function:: Metadata.set(self, subject, key, type, value, callback)
 
    Binds :c:func:`wp_metadata_set`
 
@@ -364,11 +367,22 @@ contain the following methods:
 
    Note that this only takes effect if the client has the "m" permission on
    *subject*; see :func:`Client.update_permissions`. The change is visible to
-   :func:`Metadata.find` right away, before the PipeWire server applies it.
+   :func:`Metadata.find` once it comes back from the PipeWire server, and then
+   *callback* is called, or right away if the value is already stored.
+
+   .. code-block:: lua
+
+      metadata:set (0, "my.key", "Spa:String:JSON", "true", function (m, e)
+        if e == nil then
+          assert (m:find (0, "my.key") == "true")
+        end
+      end)
 
    :param self: the proxy
    :param integer subject: the subject id
    :param string key: *(optional)* the key to set
    :param string type: *(optional)* the type of the value; nil means "string"
    :param string value: *(optional)* the value to set
+   :param function callback: *(optional)* called with the proxy and an error,
+     if any, once the value is stored
 

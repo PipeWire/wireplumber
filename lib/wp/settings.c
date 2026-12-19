@@ -861,6 +861,16 @@ wp_settings_unsubscribe (WpSettings *self, guintptr subscription_id)
   return ret;
 }
 
+/* logs the failure of a change that nothing waits for */
+static void
+on_metadata_set (WpMetadata * m, GAsyncResult * res, gpointer data)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (!wp_metadata_change_finish (m, res, &error))
+    wp_warning_object (m, "%s", error->message);
+}
+
 /*!
  * \brief Gets the WpSpaJson value of a setting
  * \ingroup wpsettings
@@ -971,7 +981,8 @@ wp_settings_set (WpSettings *self, const gchar *name, WpSpaJson *value)
   }
 
   g_hash_table_insert (self->settings, g_strdup (name), g_strdup (value_str));
-  wp_metadata_set (m, 0, name, "Spa:String:JSON", value_str);
+  wp_metadata_set (m, 0, name, "Spa:String:JSON", value_str, NULL,
+      (GAsyncReadyCallback) on_metadata_set, NULL);
   return TRUE;
 }
 
@@ -1029,7 +1040,8 @@ wp_settings_save (WpSettings *self, const char *name)
   value_str = wp_spa_json_to_string (value);
   g_hash_table_insert (self->saved_settings, g_strdup (name),
       g_strdup (value_str));
-  wp_metadata_set (mp, 0, name, "Spa:String:JSON", value_str);
+  wp_metadata_set (mp, 0, name, "Spa:String:JSON", value_str, NULL,
+      (GAsyncReadyCallback) on_metadata_set, NULL);
   return TRUE;
 }
 
@@ -1060,7 +1072,8 @@ wp_settings_delete (WpSettings *self, const char *name)
     return FALSE;
 
   g_hash_table_remove (self->saved_settings, name);
-  wp_metadata_set (mp, 0, name, NULL, NULL);
+  wp_metadata_set (mp, 0, name, NULL, NULL, NULL,
+      (GAsyncReadyCallback) on_metadata_set, NULL);
   return TRUE;
 }
 
@@ -1122,7 +1135,8 @@ void wp_settings_delete_all (WpSettings *self)
   g_hash_table_remove_all (self->saved_settings);
   mp = g_weak_ref_get (&self->metadata_persistent);
   if (mp)
-    wp_metadata_clear (mp);
+    wp_metadata_clear (mp, NULL, (GAsyncReadyCallback) on_metadata_set,
+        NULL);
 }
 
 struct settings_iterator_data

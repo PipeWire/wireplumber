@@ -102,6 +102,13 @@ test_parsing_teardown (TestSettingsFixture *self, gconstpointer user_data)
 }
 
 static void
+on_metadata_set (WpMetadata * m, GAsyncResult * res, gpointer data)
+{
+  g_autoptr (GError) error = NULL;
+  g_assert_true (wp_metadata_change_finish (m, res, &error));
+}
+
+static void
 set_metadata_items (WpMetadata * m, WpProperties * props)
 {
   g_autoptr (WpIterator) it = NULL;
@@ -114,7 +121,8 @@ set_metadata_items (WpMetadata * m, WpProperties * props)
     const gchar *key = wp_properties_item_get_key (pi);
     const gchar *value = wp_properties_item_get_value (pi);
 
-    wp_metadata_set (m, 0, key, "Spa:String:JSON", value);
+    wp_metadata_set (m, 0, key, "Spa:String:JSON", value, NULL,
+        (GAsyncReadyCallback) on_metadata_set, NULL);
   }
 }
 

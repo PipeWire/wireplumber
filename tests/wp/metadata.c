@@ -139,6 +139,34 @@ test_metadata_basic_changed (WpMetadata *metadata, guint32 subject,
 }
 
 static void
+test_metadata_set_done (WpMetadata *metadata, GAsyncResult *res,
+    gboolean *done)
+{
+  g_autoptr (GError) error = NULL;
+  g_assert_true (wp_metadata_change_finish (metadata, res, &error));
+  g_assert_no_error (error);
+  *done = TRUE;
+}
+
+static void
+test_metadata_set_ok (WpMetadata *metadata, GAsyncResult *res, gpointer data)
+{
+  g_autoptr (GError) error = NULL;
+  g_assert_true (wp_metadata_change_finish (metadata, res, &error));
+  g_assert_no_error (error);
+}
+
+static void
+test_metadata_set_failed (WpMetadata *metadata, GAsyncResult *res,
+    gboolean *failed)
+{
+  g_autoptr (GError) error = NULL;
+  g_assert_false (wp_metadata_change_finish (metadata, res, &error));
+  g_assert_nonnull (error);
+  *failed = TRUE;
+}
+
+static void
 test_metadata_basic (TestFixture *fixture, gconstpointer data)
 {
   g_autoptr (WpImplMetadata) impl = NULL;
@@ -190,8 +218,11 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
 
   /* set properties on the global and run until they are on both sides */
   fixture->n_events = 0;
-  wp_metadata_set (metadata, 0, "test-key", NULL, "test-value");
-  wp_metadata_set (metadata, 15, "toast", "Spa:Int", "15");
+  wp_metadata_set (metadata, 0, "test-key", NULL, "test-value",
+      NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
+  wp_metadata_set (metadata, 15, "toast", "Spa:Int", "15", NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
   g_main_loop_run (fixture->base.loop);
   g_assert_cmpint (fixture->n_events, ==, 4);
 
@@ -233,8 +264,12 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
 
   /* change properties on the proxy */
   fixture->n_events = 0;
-  wp_metadata_set (fixture->proxy_metadata, 15, "toast", "Spa:Int", "20");
-  wp_metadata_set (fixture->proxy_metadata, 0, "3rd.key", NULL, "3rd.value");
+  wp_metadata_set (fixture->proxy_metadata, 15, "toast", "Spa:Int", "20",
+      NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
+  wp_metadata_set (fixture->proxy_metadata, 0, "3rd.key", NULL, "3rd.value",
+      NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
 
   /* run until the change is on both sides */
   g_main_loop_run (fixture->base.loop);
@@ -336,8 +371,11 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
 
   /* change properties on the global */
   fixture->n_events = 0;
-  wp_metadata_set (metadata, 0, "4th.key", NULL, "4th.value");
-  wp_metadata_set (metadata, 0, "test-key", NULL, "new.value");
+  wp_metadata_set (metadata, 0, "4th.key", NULL, "4th.value", NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
+  wp_metadata_set (metadata, 0, "test-key", NULL, "new.value",
+      NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
 
   /* run until the change is on both sides */
   g_main_loop_run (fixture->base.loop);
@@ -514,6 +552,128 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
     g_assert_cmpstr (value, ==, "3rd.value");
   }
 
+  /* the callback is called once the value is stored, or right away if it is
+     already stored */
+  {
+    gboolean done = FALSE;
+
+    wp_metadata_set (metadata, 0, "5th.key", NULL, "5th.value", NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    g_assert_false (done);
+    g_assert_null (wp_metadata_find (metadata, 0, "5th.key", NULL));
+    while (!done)
+      g_main_context_iteration (fixture->base.context, TRUE);
+    g_assert_cmpstr (wp_metadata_find (metadata, 0, "5th.key", NULL), ==,
+        "5th.value");
+
+    done = FALSE;
+    wp_metadata_set (metadata, 0, "5th.key", NULL, "5th.value", NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    g_assert_true (done);
+
+    /* a stored value waits for the earlier changes */
+    done = FALSE;
+    wp_metadata_set (metadata, 0, "6th.key", NULL, "6th.value",
+        NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
+    wp_metadata_set (metadata, 0, "5th.key", NULL, "5th.value", NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    g_assert_false (done);
+    while (!done)
+      g_main_context_iteration (fixture->base.context, TRUE);
+    g_assert_cmpstr (wp_metadata_find (metadata, 0, "6th.key", NULL), ==,
+        "6th.value");
+
+    /* wait for the changes on the other side too */
+    while (!wp_metadata_find (fixture->proxy_metadata, 0, "6th.key", NULL))
+      g_main_context_iteration (fixture->base.context, TRUE);
+  }
+
+  /* a refused change fails, and does not hold back the later ones */
+  {
+    gboolean failed = FALSE, done = FALSE;
+
+    wp_metadata_set (metadata, 9999, "no.subject", NULL, "value", NULL,
+        (GAsyncReadyCallback) test_metadata_set_failed, &failed);
+    wp_metadata_set (metadata, 0, "7th.key", NULL, "7th.value", NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    while (!done)
+      g_main_context_iteration (fixture->base.context, TRUE);
+    g_assert_true (failed);
+
+    /* wait for the change on the other side too */
+    while (!wp_metadata_find (fixture->proxy_metadata, 0, "7th.key", NULL))
+      g_main_context_iteration (fixture->base.context, TRUE);
+  }
+
+  /* the clear callback is called once nothing is stored, or right away if
+     nothing is stored */
+  {
+    gboolean done = FALSE;
+
+    wp_metadata_clear (metadata, NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    g_assert_false (done);
+    while (!done)
+      g_main_context_iteration (fixture->base.context, TRUE);
+    {
+      g_autoptr (WpIterator) it = wp_metadata_new_iterator (metadata,
+          PW_ID_ANY);
+      g_auto (GValue) val = G_VALUE_INIT;
+      g_assert_false (wp_iterator_next (it, &val));
+    }
+
+    done = FALSE;
+    wp_metadata_clear (metadata, NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    g_assert_true (done);
+
+    /* nothing is stored once the earlier changes are applied */
+    done = FALSE;
+    wp_metadata_set (metadata, 0, "8th.key", NULL, "8th.value", NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    while (!done)
+      g_main_context_iteration (fixture->base.context, TRUE);
+    while (!wp_metadata_find (fixture->proxy_metadata, 0, "8th.key", NULL))
+      g_main_context_iteration (fixture->base.context, TRUE);
+    done = FALSE;
+    wp_metadata_set (metadata, 0, "8th.key", NULL, NULL, NULL,
+        (GAsyncReadyCallback) test_metadata_set_ok, NULL);
+    wp_metadata_clear (metadata, NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
+    while (!done)
+      g_main_context_iteration (fixture->base.context, TRUE);
+
+    /* the last key can also be removed on the other side just before */
+    for (guint i = 0; i < 2; i++) {
+      done = FALSE;
+      wp_metadata_set (metadata, 0, "9th.key", NULL, "9th.value", NULL,
+          (GAsyncReadyCallback) test_metadata_set_done, &done);
+      while (!done ||
+          !wp_metadata_find (fixture->proxy_metadata, 0, "9th.key", NULL))
+        g_main_context_iteration (fixture->base.context, TRUE);
+
+      done = FALSE;
+      wp_impl_metadata_set (impl, 0, "9th.key", NULL, NULL);
+      if (i == 0)
+        wp_metadata_clear (metadata, NULL,
+            (GAsyncReadyCallback) test_metadata_set_done, &done);
+      else
+        wp_metadata_set (metadata, 0, NULL, NULL, NULL, NULL,
+            (GAsyncReadyCallback) test_metadata_set_done, &done);
+      g_assert_false (done);
+      while (!done)
+        g_main_context_iteration (fixture->base.context, TRUE);
+    }
+
+    /* wait for the changes on the other side too */
+    while (wp_metadata_find (fixture->proxy_metadata, 0, "test-key", NULL) ||
+        wp_metadata_find (fixture->proxy_metadata, 15, "toast", NULL) ||
+        wp_metadata_find (fixture->proxy_metadata, 0, "8th.key", NULL) ||
+        wp_metadata_find (fixture->proxy_metadata, 0, "9th.key", NULL))
+      g_main_context_iteration (fixture->base.context, TRUE);
+  }
+
   /* destroy impl metadata */
   fixture->n_events = 0;
   g_clear_object (&impl);
@@ -632,7 +792,8 @@ test_metadata_impl (TestFixture *fixture, gconstpointer data)
 
   /* the changes of other clients come back */
   fixture->n_events = 0;
-  wp_metadata_set (fixture->proxy_metadata, 0, "remote", NULL, "r");
+  wp_metadata_set (fixture->proxy_metadata, 0, "remote", NULL, "r", NULL,
+      (GAsyncReadyCallback) test_metadata_set_ok, NULL);
   while (!wp_impl_metadata_find (impl, 0, "remote", NULL))
     g_main_context_iteration (fixture->base.context, TRUE);
   g_assert_cmpint (fixture->n_events, ==, 1);
@@ -641,12 +802,16 @@ test_metadata_impl (TestFixture *fixture, gconstpointer data)
   /* a change of another client that is not handled yet by the main thread
      does not override our later change */
   {
-    wp_metadata_set (fixture->proxy_metadata, 0, "race", NULL, "remote");
+    gboolean done = FALSE;
+
+    wp_metadata_set (fixture->proxy_metadata, 0, "race", NULL, "remote", NULL,
+        (GAsyncReadyCallback) test_metadata_set_done, &done);
     g_main_context_iteration (fixture->base.context, FALSE);
     g_usleep (G_USEC_PER_SEC / 5);
     wp_impl_metadata_set (impl, 0, "race", NULL, "local");
-    while (g_strcmp0 (wp_metadata_find (fixture->proxy_metadata, 0, "race",
-            NULL), "local"))
+    while (!done ||
+        g_strcmp0 (wp_metadata_find (fixture->proxy_metadata, 0, "race", NULL),
+            "local"))
       g_main_context_iteration (fixture->base.context, TRUE);
     g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "race", NULL), ==,
         "local");
@@ -676,6 +841,7 @@ test_metadata_impl_no_client_context (TestFixture *fixture,
     gconstpointer data)
 {
   g_autoptr (WpImplMetadata) impl = NULL;
+  gboolean done = FALSE;
 
   wp_object_manager_add_interest (fixture->proxy_om, WP_TYPE_METADATA,
       WP_CONSTRAINT_TYPE_PW_GLOBAL_PROPERTY, "metadata.name", "=s", "impl",
@@ -704,8 +870,9 @@ test_metadata_impl_no_client_context (TestFixture *fixture,
   g_signal_connect (impl, "changed", (GCallback) test_metadata_impl_changed,
       fixture);
   fixture->n_events = 0;
-  wp_metadata_set (fixture->proxy_metadata, 0, "remote", NULL, "r");
-  while (!wp_impl_metadata_find (impl, 0, "remote", NULL))
+  wp_metadata_set (fixture->proxy_metadata, 0, "remote", NULL, "r", NULL,
+      (GAsyncReadyCallback) test_metadata_set_done, &done);
+  while (!done || !wp_impl_metadata_find (impl, 0, "remote", NULL))
     g_main_context_iteration (fixture->base.context, TRUE);
   g_assert_cmpint (fixture->n_events, ==, 1);
   g_assert_cmpstr (wp_impl_metadata_find (impl, 0, "remote", NULL), ==, "r");

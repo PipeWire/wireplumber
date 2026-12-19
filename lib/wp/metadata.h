@@ -70,10 +70,26 @@ const gchar * wp_metadata_find (WpMetadata * self, guint32 subject,
 
 WP_API
 void wp_metadata_set (WpMetadata * self, guint32 subject,
-    const gchar * key, const gchar * type, const gchar * value);
+    const gchar * key, const gchar * type, const gchar * value,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data);
 
 WP_API
-void wp_metadata_clear (WpMetadata * self);
+void wp_metadata_set_closure (WpMetadata * self, guint32 subject,
+    const gchar * key, const gchar * type, const gchar * value,
+    GCancellable * cancellable, GClosure * closure);
+
+WP_API
+void wp_metadata_clear (WpMetadata * self, GCancellable * cancellable,
+    GAsyncReadyCallback callback, gpointer user_data);
+
+WP_API
+void wp_metadata_clear_closure (WpMetadata * self, GCancellable * cancellable,
+    GClosure * closure);
+
+WP_API
+gboolean wp_metadata_change_finish (WpMetadata * self, GAsyncResult * res,
+    GError ** error);
 
 /*!
  * \brief The WpImplMetadata GType

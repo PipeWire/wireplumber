@@ -400,6 +400,16 @@ wp_default_streams_get_configured_stream (WpDefaultStreams *self,
   return TRUE;
 }
 
+/* logs the failure of a change that nothing waits for */
+static void
+on_configured_stream_set (WpMetadata * m, GAsyncResult * res, gpointer data)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (!wp_metadata_change_finish (m, res, &error))
+    wp_warning_object (m, "%s", error->message);
+}
+
 /*!
  * \brief Sets the configured default stream of the given media class
  * \ingroup wpdefaultstreams
@@ -442,9 +452,11 @@ wp_default_streams_set_configured_stream (
     }
     json = wp_spa_json_builder_end (b);
     wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], "Spa:String:JSON",
-        wp_spa_json_get_data (json));
+        wp_spa_json_get_data (json), NULL,
+        (GAsyncReadyCallback) on_configured_stream_set, NULL);
   } else {
-    wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], NULL, NULL);
+    wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], NULL, NULL, NULL,
+        (GAsyncReadyCallback) on_configured_stream_set, NULL);
   }
 
   return TRUE;
