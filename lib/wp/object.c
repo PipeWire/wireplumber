@@ -203,14 +203,10 @@ static void
 wp_object_dispose (GObject * object)
 {
   WpObject *self = WP_OBJECT (object);
-  WpObjectPrivate *priv = wp_object_get_instance_private (self);
 
   wp_trace_object (self, "dispose");
 
   wp_object_deactivate (self, WP_OBJECT_FEATURES_ALL);
-
-  if (priv->idle_advnc_source)
-    g_source_destroy (priv->idle_advnc_source);
 
   G_OBJECT_CLASS (wp_object_parent_class)->dispose (object);
 }
@@ -592,7 +588,10 @@ wp_object_abort_activation (WpObject * self, GError * error)
 
   priv =  wp_object_get_instance_private (self);
 
-  g_clear_pointer (&priv->idle_advnc_source, g_source_unref);
+  if (priv->idle_advnc_source) {
+    g_source_destroy (priv->idle_advnc_source);
+    g_clear_pointer (&priv->idle_advnc_source, g_source_unref);
+  }
 
   /* abort ongoing transition if any */
   t = g_weak_ref_get (&priv->ongoing_transition);
