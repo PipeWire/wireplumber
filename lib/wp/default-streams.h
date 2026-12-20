@@ -34,9 +34,21 @@ gboolean wp_default_streams_get_configured_stream (WpDefaultStreams *self,
     const gchar **stream_name);
 
 WP_API
-gboolean wp_default_streams_set_configured_stream (
+void wp_default_streams_set_configured_stream (
     WpDefaultStreams *self, const gchar *media_class,
-    const gchar *node_name, const gchar *stream_name);
+    const gchar *node_name, const gchar *stream_name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data);
+
+WP_API
+void wp_default_streams_set_configured_stream_closure (
+    WpDefaultStreams *self, const gchar *media_class,
+    const gchar *node_name, const gchar *stream_name,
+    GCancellable * cancellable, GClosure * closure);
+
+WP_API
+gboolean wp_default_streams_set_configured_stream_finish (
+    WpDefaultStreams *self, GAsyncResult * res, GError ** error);
 
 G_END_DECLS
 

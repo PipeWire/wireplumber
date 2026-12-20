@@ -34,7 +34,7 @@ object is looked up automatically. They return nil (or false) if the
      stream, and the stream name is nil if it has none
    :rtype: string, string
 
-.. function:: DefaultStreams.set_configured_stream(media_class, node_name, stream_name)
+.. function:: DefaultStreams.set_configured_stream(media_class, node_name, stream_name, callback)
 
    Binds :c:func:`wp_default_streams_set_configured_stream`
 
@@ -44,5 +44,5 @@ object is looked up automatically. They return nil (or false) if the
    :param string media_class: "Audio/Sink", "Audio/Source" or "Video/Source"
    :param string node_name: the name of the node, or nil
    :param string stream_name: the name (port group) of the stream, or nil
-   :returns: whether the default metadata was updated
-   :rtype: boolean
+   :param function callback: optional, called once the default metadata has
+     stored the change, or with an error if the change failed

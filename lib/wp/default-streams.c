@@ -14,6 +14,7 @@
 #include "spa-json.h"
 #include "connection.h"
 #include "log.h"
+#include "error.h"
 #include "core.h"
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-default-streams")
@@ -400,14 +401,66 @@ wp_default_streams_get_configured_stream (WpDefaultStreams *self,
   return TRUE;
 }
 
-/* logs the failure of a change that nothing waits for */
-static void
-on_configured_stream_set (WpMetadata * m, GAsyncResult * res, gpointer data)
+/* a change of the configured stream waiting for the metadata to store it */
+typedef struct _ConfiguredStreamChange ConfiguredStreamChange;
+struct _ConfiguredStreamChange
 {
-  g_autoptr (GError) error = NULL;
+  GTask *task;
+  GClosure *closure;
+};
 
-  if (!wp_metadata_change_finish (m, res, &error))
-    wp_warning_object (m, "%s", error->message);
+static ConfiguredStreamChange *
+configured_stream_change_new (WpDefaultStreams * self,
+    GCancellable * cancellable, GClosure * closure)
+{
+  ConfiguredStreamChange *c = g_slice_new0 (ConfiguredStreamChange);
+
+  g_closure_sink (g_closure_ref (closure));
+  if (G_CLOSURE_NEEDS_MARSHAL (closure))
+    g_closure_set_marshal (closure, g_cclosure_marshal_VOID__OBJECT);
+  c->task = g_task_new (self, cancellable, NULL, NULL);
+  c->closure = closure;
+  return c;
+}
+
+static void
+configured_stream_change_free (ConfiguredStreamChange * c)
+{
+  g_clear_pointer (&c->closure, g_closure_unref);
+  g_clear_object (&c->task);
+  g_slice_free (ConfiguredStreamChange, c);
+}
+
+static void
+complete_configured_stream_change (ConfiguredStreamChange * c, GError * error)
+{
+  GValue values[2] = { G_VALUE_INIT, G_VALUE_INIT };
+
+  if (error)
+    g_task_return_error (c->task, error);
+  else
+    g_task_return_boolean (c->task, TRUE);
+
+  /* the task has no callback, so the closure is invoked right away */
+  g_value_init (&values[0], G_TYPE_OBJECT);
+  g_value_init (&values[1], G_TYPE_OBJECT);
+  g_value_set_object (&values[0], g_task_get_source_object (c->task));
+  g_value_set_object (&values[1], c->task);
+  g_closure_invoke (c->closure, NULL, 2, values, NULL);
+  g_value_unset (&values[0]);
+  g_value_unset (&values[1]);
+
+  configured_stream_change_free (c);
+}
+
+static void
+on_configured_stream_set (WpMetadata * m, GAsyncResult * res,
+    ConfiguredStreamChange * c)
+{
+  GError *error = NULL;
+
+  wp_metadata_change_finish (m, res, &error);
+  complete_configured_stream_change (c, error);
 }
 
 /*!
@@ -420,26 +473,70 @@ on_configured_stream_set (WpMetadata * m, GAsyncResult * res, gpointer data)
  * \param node_name (nullable): the name of the node, or NULL to clear the
  *    configured default stream
  * \param stream_name (nullable): the name (port group) of the stream
- * \returns TRUE if the default metadata was updated, FALSE if the media class
- *    is not valid or the default metadata is not available
+ * \param cancellable (nullable): a cancellable for the change
+ * \param callback (scope async): called once the default metadata
+ *    has stored the change, or with an error if the change failed
+ * \param user_data (closure): data to pass to \a callback
  */
-gboolean
+void
 wp_default_streams_set_configured_stream (
     WpDefaultStreams *self, const gchar *media_class,
-    const gchar *node_name, const gchar *stream_name)
+    const gchar *node_name, const gchar *stream_name,
+    GCancellable * cancellable, GAsyncReadyCallback callback,
+    gpointer user_data)
+{
+  g_return_if_fail (callback);
+
+  wp_default_streams_set_configured_stream_closure (self, media_class,
+      node_name, stream_name, cancellable,
+      g_cclosure_new (G_CALLBACK (callback), user_data, NULL));
+}
+
+/*!
+ * \brief Sets the configured default stream of the given media class
+ * \ingroup wpdefaultstreams
+ * \param self the default streams object
+ * \param media_class the media class: "Audio/Sink", "Audio/Source" or
+ *    "Video/Source"
+ * \param node_name (nullable): the name of the node, or NULL to clear the
+ *    configured default stream
+ * \param stream_name (nullable): the name (port group) of the stream
+ * \param cancellable (nullable): a cancellable for the change
+ * \param closure (transfer floating): a GAsyncReadyCallback wrapped in a
+ *    GClosure,
+ *    invoked once the default metadata has stored the change, or with an
+ *    error if the change failed
+ */
+void
+wp_default_streams_set_configured_stream_closure (
+    WpDefaultStreams *self, const gchar *media_class,
+    const gchar *node_name, const gchar *stream_name,
+    GCancellable * cancellable, GClosure * closure)
 {
   g_autoptr (WpMetadata) m = NULL;
+  ConfiguredStreamChange *c;
+  GError *error = NULL;
   gint i;
 
-  g_return_val_if_fail (WP_IS_DEFAULT_STREAMS (self), FALSE);
+  g_return_if_fail (WP_IS_DEFAULT_STREAMS (self));
+  g_return_if_fail (closure);
+
+  c = configured_stream_change_new (self, cancellable, closure);
 
   i = get_default_index (media_class);
-  if (i == -1 || !self->om)
-    return FALSE;
-
-  m = wp_object_manager_lookup (self->om, WP_TYPE_METADATA, NULL);
-  if (!m)
-    return FALSE;
+  if (i == -1)
+    error = g_error_new (WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_INVALID_ARGUMENT,
+        "Invalid default media class '%s'", media_class);
+  else if (self->om)
+    m = wp_object_manager_lookup (self->om, WP_TYPE_METADATA, NULL);
+  if (!error && !m)
+    error = g_error_new (WP_DOMAIN_LIBRARY,
+        WP_LIBRARY_ERROR_SERVICE_UNAVAILABLE,
+        "The default metadata is not available");
+  if (error) {
+    complete_configured_stream_change (c, error);
+    return;
+  }
 
   if (node_name) {
     g_autoptr (WpSpaJsonBuilder) b = wp_spa_json_builder_new_object ();
@@ -452,12 +549,28 @@ wp_default_streams_set_configured_stream (
     }
     json = wp_spa_json_builder_end (b);
     wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], "Spa:String:JSON",
-        wp_spa_json_get_data (json), NULL,
-        (GAsyncReadyCallback) on_configured_stream_set, NULL);
+        wp_spa_json_get_data (json), cancellable,
+        (GAsyncReadyCallback) on_configured_stream_set, c);
   } else {
-    wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], NULL, NULL, NULL,
-        (GAsyncReadyCallback) on_configured_stream_set, NULL);
+    wp_metadata_set (m, 0, DEFAULT_CONFIG_KEY[i], NULL, NULL, cancellable,
+        (GAsyncReadyCallback) on_configured_stream_set, c);
   }
+}
 
-  return TRUE;
+/*!
+ * \brief Finishes a change of the configured default stream
+ * \ingroup wpdefaultstreams
+ * \param self the default streams object
+ * \param res the async result
+ * \param error (out)(optional): the error of the change, if any
+ * \returns TRUE if the default metadata stored the change, FALSE otherwise
+ */
+gboolean
+wp_default_streams_set_configured_stream_finish (WpDefaultStreams *self,
+    GAsyncResult * res, GError ** error)
+{
+  g_return_val_if_fail (WP_IS_DEFAULT_STREAMS (self), FALSE);
+  g_return_val_if_fail (g_task_is_valid (res, self), FALSE);
+
+  return g_task_propagate_boolean (G_TASK (res), error);
 }

@@ -35,6 +35,7 @@ struct _WpCtl
   WpObjectManager *om;
   void (*run) (WpCtl *);
   gint exit_code;
+  guint pending_changes;
 };
 
 typedef enum {
@@ -193,6 +194,21 @@ on_metadata_set (WpMetadata * m, GAsyncResult * res, WpCtl * self)
     fprintf (stderr, "%s\n", error->message);
     self->exit_code = 3;
   }
+}
+
+/* quits once all the changes are stored */
+static void
+on_configured_stream_set (WpDefaultStreams * ds, GAsyncResult * res,
+    WpCtl * self)
+{
+  g_autoptr (GError) error = NULL;
+
+  if (!wp_default_streams_set_configured_stream_finish (ds, res, &error)) {
+    fprintf (stderr, "%s\n", error->message);
+    self->exit_code = 3;
+  }
+  if (--self->pending_changes == 0)
+    g_main_loop_quit (self->loop);
 }
 
 #define DEFAULT_AUDIO_SINK_ID ((guint64)1 << 32)
@@ -1540,7 +1556,6 @@ set_default_run (WpCtl * self)
   guint32 id;
   g_autoptr (GError) error = NULL;
   const gchar *name;
-  gboolean found = FALSE;
 
   if (!resolve_object_name (self, cmdline.set_default.name,
           &cmdline.set_default.id))
@@ -1584,28 +1599,13 @@ set_default_run (WpCtl * self)
 
     i = get_default_media_class_index (
         wp_stream_object_get_property (stream, PW_KEY_MEDIA_CLASS));
-    if (i >= 0 && !streams[i])
+    if (i >= 0 && !streams[i]) {
       streams[i] = g_object_ref (stream);
-  }
-
-  for (guint i = 0; i < G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES); i++) {
-    gboolean res = FALSE;
-
-    if (!streams[i])
-      continue;
-    found = TRUE;
-
-    res = wp_default_streams_set_configured_stream (ds,
-        DEFAULT_NODE_MEDIA_CLASSES[i], name,
-        wp_stream_get_port_group (streams[i]));
-    if (!res) {
-      fprintf (stderr, "failed to set default %s stream of node %u\n",
-          DEFAULT_NODE_MEDIA_CLASSES[i], id);
-      goto out;
+      self->pending_changes++;
     }
   }
 
-  if (!found) {
+  if (self->pending_changes == 0) {
     if (cmdline.set_default.stream)
       fprintf (stderr, "node %u has no device stream '%s'\n", id,
           cmdline.set_default.stream);
@@ -1614,10 +1614,14 @@ set_default_run (WpCtl * self)
     goto out;
   }
 
-  for (guint i = 0; i < G_N_ELEMENTS (streams); i++)
+  for (guint i = 0; i < G_N_ELEMENTS (streams); i++) {
+    if (streams[i])
+      wp_default_streams_set_configured_stream (ds,
+          DEFAULT_NODE_MEDIA_CLASSES[i], name,
+          wp_stream_get_port_group (streams[i]), NULL,
+          (GAsyncReadyCallback) on_configured_stream_set, self);
     g_clear_object (&streams[i]);
-  wp_connection_sync (wp_core_get_connection (self->core),
-      NULL, (GAsyncReadyCallback) async_quit, self);
+  }
   return;
 
 out:
@@ -2704,7 +2708,6 @@ static void
 clear_default_run (WpCtl * self)
 {
   g_autoptr (WpDefaultStreams) ds = NULL;
-  gboolean res = FALSE;
 
   ds = WP_DEFAULT_STREAMS (wp_plugin_find (self->core, "default-streams"));
   if (!ds) {
@@ -2714,27 +2717,17 @@ clear_default_run (WpCtl * self)
 
   /* clear all defaults if id was not given */
   if (cmdline.clear_default.id == SPA_ID_INVALID) {
-    for (guint i = 0; i < G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES); i++) {
-      res = wp_default_streams_set_configured_stream (ds,
-          DEFAULT_NODE_MEDIA_CLASSES[i], NULL, NULL);
-      if (!res) {
-        fprintf (stderr, "failed to clear default configured node (%s)\n",
-            DEFAULT_NODE_MEDIA_CLASSES[i]);
-        goto out;
-      }
-    }
+    self->pending_changes = G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES);
+    for (guint i = 0; i < G_N_ELEMENTS (DEFAULT_NODE_MEDIA_CLASSES); i++)
+      wp_default_streams_set_configured_stream (ds,
+          DEFAULT_NODE_MEDIA_CLASSES[i], NULL, NULL, NULL,
+          (GAsyncReadyCallback) on_configured_stream_set, self);
   } else {
-    res = wp_default_streams_set_configured_stream (ds,
-        DEFAULT_NODE_MEDIA_CLASSES[cmdline.clear_default.id], NULL, NULL);
-    if (!res) {
-      fprintf (stderr, "failed to clear default configured node (%s)\n",
-          DEFAULT_NODE_MEDIA_CLASSES[cmdline.clear_default.id]);
-      goto out;
-    }
+    self->pending_changes = 1;
+    wp_default_streams_set_configured_stream (ds,
+        DEFAULT_NODE_MEDIA_CLASSES[cmdline.clear_default.id], NULL, NULL, NULL,
+        (GAsyncReadyCallback) on_configured_stream_set, self);
   }
-
-  wp_connection_sync (wp_core_get_connection (self->core),
-      NULL, (GAsyncReadyCallback) async_quit, self);
   return;
 
 out:

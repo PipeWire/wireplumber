@@ -2365,19 +2365,53 @@ default_streams_get_configured_stream (lua_State *L)
   return 2;
 }
 
+static void
+default_streams_set_done (WpDefaultStreams *ds, GAsyncResult * res,
+    GClosure * closure)
+{
+  g_autoptr (GError) error = NULL;
+  GValue val = G_VALUE_INIT;
+  int n_vals = 0;
+
+  if (!wp_default_streams_set_configured_stream_finish (ds, res, &error)) {
+    if (!closure) {
+      wp_warning_object (ds, "%s", error->message);
+      return;
+    }
+    wp_debug_object (ds, "%s", error->message);
+    g_value_init (&val, G_TYPE_ERROR);
+    g_value_set_boxed (&val, error);
+    n_vals = 1;
+  }
+  if (!closure)
+    return;
+  g_closure_invoke (closure, NULL, n_vals, &val, NULL);
+  g_value_unset (&val);
+  g_closure_invalidate (closure);
+  g_closure_unref (closure);
+}
+
 static int
 default_streams_set_configured_stream (lua_State *L)
 {
   const gchar *media_class = luaL_checkstring (L, 1);
   const gchar *node_name = luaL_optstring (L, 2, NULL);
   const gchar *stream_name = luaL_optstring (L, 3, NULL);
+  GClosure *closure = luaL_opt (L, wplua_checkclosure, 4, NULL);
   g_autoptr (WpDefaultStreams) ds = WP_DEFAULT_STREAMS (
       wp_plugin_find (get_wp_core (L), "default-streams"));
 
-  lua_pushboolean (L, ds &&
-      wp_default_streams_set_configured_stream (ds,
-          media_class, node_name, stream_name));
-  return 1;
+  if (closure)
+    g_closure_sink (g_closure_ref (closure));
+  if (!ds) {
+    if (closure)
+      g_closure_unref (closure);
+    return luaL_error (L, "The default-streams plugin is not loaded");
+  }
+  wp_default_streams_set_configured_stream (ds, media_class, node_name,
+      stream_name, NULL, (GAsyncReadyCallback) default_streams_set_done,
+      closure);
+  return 0;
 }
 
 static const luaL_Reg default_streams_methods[] = {
