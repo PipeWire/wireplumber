@@ -95,6 +95,9 @@ gboolean wplua_load_path (lua_State * L, const gchar *path, GError **error);
 
 gboolean wplua_pcall (lua_State * L, int nargs, int nres, GError **error);
 
+void wplua_set_owner (lua_State *L, GObject *owner);
+GObject * wplua_get_owner (lua_State *L);
+
 G_END_DECLS
 
 #endif

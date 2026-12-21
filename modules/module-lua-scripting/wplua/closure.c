@@ -63,6 +63,7 @@ struct _WpLuaClosure
   GClosure closure;
   int func_ref;
   GPtrArray *closures;
+  GWeakRef owner;
 };
 
 static void
@@ -89,10 +90,14 @@ _wplua_closure_marshal (GClosure *closure, GValue *return_value,
   for (guint i = 0; i < n_param_values; i++)
     wplua_gvalue_to_lua (L, &param_values[i]);
 
-  /* call in protected mode */
+  /* call in protected mode, on behalf of the owner of the closure */
+  GObject *prev_owner = wplua_get_owner (L);
+  g_autoptr (GObject) owner = g_weak_ref_get (&((WpLuaClosure *) closure)->owner);
+  wplua_set_owner (L, owner);
   reentrant++;
   int res = _wplua_pcall (L, n_param_values, return_value ? 1 : 0);
   reentrant--;
+  wplua_set_owner (L, prev_owner);
 
   /* handle the result */
   if (res == LUA_OK && return_value) {
@@ -119,6 +124,7 @@ _wplua_closure_finalize (lua_State *L, WpLuaClosure *c)
 {
   g_ptr_array_remove_fast (c->closures, c);
   g_ptr_array_unref (c->closures);
+  g_weak_ref_clear (&c->owner);
 }
 
 GClosure *
@@ -146,6 +152,7 @@ wplua_function_to_closure (lua_State *L, int idx)
 
   lua_pushvalue (L, idx);
   wlc->func_ref = luaL_ref (L, LUA_REGISTRYINDEX);
+  g_weak_ref_init (&wlc->owner, wplua_get_owner (L));
 
   wp_trace_boxed (G_TYPE_CLOSURE, c, "created, func_ref = %d", wlc->func_ref);
 
@@ -178,4 +185,25 @@ _wplua_init_closure (lua_State *L)
       _wplua_closure_store_get_type (),
       _wplua_closure_store_new ());
   lua_settable (L, LUA_REGISTRYINDEX);
+}
+
+/* the owner is the object on whose behalf Lua code runs; closures remember the
+   owner they were created under and run under it again */
+void
+wplua_set_owner (lua_State *L, GObject *owner)
+{
+  lua_pushliteral (L, "wplua_owner");
+  lua_pushlightuserdata (L, owner);
+  lua_settable (L, LUA_REGISTRYINDEX);
+}
+
+GObject *
+wplua_get_owner (lua_State *L)
+{
+  GObject *owner;
+  lua_pushliteral (L, "wplua_owner");
+  lua_gettable (L, LUA_REGISTRYINDEX);
+  owner = lua_touserdata (L, -1);
+  lua_pop (L, 1);
+  return owner;
 }

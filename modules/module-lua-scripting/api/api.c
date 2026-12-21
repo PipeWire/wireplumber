@@ -11,6 +11,7 @@
 #include <wp/wp.h>
 #include <pipewire/pipewire.h>
 #include <wplua/wplua.h>
+#include "../script.h"
 
 #define WP_LOCAL_LOG_TOPIC log_topic_lua_scripting
 WP_LOG_TOPIC_EXTERN (log_topic_lua_scripting)
@@ -793,6 +794,11 @@ object_activate (lua_State *L)
   WpObject *o = wplua_checkobject (L, 1, WP_TYPE_OBJECT);
   WpObjectFeatures features = luaL_checkinteger (L, 2);
   GClosure * closure = luaL_opt (L, wplua_checkclosure, 3, NULL);
+  GObject *owner = wplua_get_owner (L);
+
+  if (WP_IS_LUA_SCRIPT (owner))
+    wp_lua_script_add_activated_object (WP_LUA_SCRIPT (owner), o);
+
   if (closure)
     g_closure_sink (g_closure_ref (closure));
   wp_object_activate (o, features, NULL,

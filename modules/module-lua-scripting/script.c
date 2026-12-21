@@ -32,6 +32,9 @@ struct _WpLuaScript
   WpSpaJson *args;
 
   WpLuaState *lua_state;
+
+  /* objects activated by this script; not owned */
+  GHashTable *activated_objects;
 };
 
 enum {
@@ -50,6 +53,40 @@ static void
 wp_lua_script_init (WpLuaScript * self)
 {
   g_weak_ref_init (&self->lua_engine, NULL);
+  self->activated_objects = g_hash_table_new (NULL, NULL);
+}
+
+static void
+on_activated_object_finalized (gpointer data, GObject * object)
+{
+  WpLuaScript *self = data;
+  g_hash_table_remove (self->activated_objects, object);
+}
+
+void
+wp_lua_script_add_activated_object (WpLuaScript * self, WpObject * object)
+{
+  if (g_hash_table_add (self->activated_objects, object))
+    g_object_weak_ref (G_OBJECT (object), on_activated_object_finalized, self);
+}
+
+/* deactivating also aborts pending activations, which would otherwise keep
+   the objects alive after the script is gone */
+static void
+wp_lua_script_deactivate_objects (WpLuaScript * self)
+{
+  GHashTableIter iter;
+  gpointer object;
+
+  while (g_hash_table_size (self->activated_objects) > 0) {
+    g_hash_table_iter_init (&iter, self->activated_objects);
+    g_hash_table_iter_next (&iter, &object, NULL);
+    g_hash_table_iter_remove (&iter);
+    g_object_weak_unref (object, on_activated_object_finalized, self);
+
+    g_autoptr (WpObject) ref = g_object_ref (object);
+    wp_object_deactivate (ref, WP_OBJECT_FEATURES_ALL);
+  }
 }
 
 static void
@@ -72,6 +109,13 @@ wp_lua_script_finalize (GObject * object)
 {
   WpLuaScript *self = WP_LUA_SCRIPT (object);
 
+  GHashTableIter iter;
+  gpointer o;
+
+  g_hash_table_iter_init (&iter, self->activated_objects);
+  while (g_hash_table_iter_next (&iter, &o, NULL))
+    g_object_weak_unref (o, on_activated_object_finalized, self);
+  g_clear_pointer (&self->activated_objects, g_hash_table_unref);
   g_weak_ref_clear (&self->lua_engine);
   g_clear_pointer (&self->filename, g_free);
   g_clear_pointer (&self->args, wp_spa_json_unref);
@@ -258,7 +302,11 @@ wp_lua_script_enable (WpPlugin * plugin, WpTransition * transition)
   }
 
   /* execute script */
-  if (!wplua_pcall (L, nargs, 0, &error)) {
+  GObject *prev_owner = wplua_get_owner (L);
+  wplua_set_owner (L, G_OBJECT (self));
+  gboolean ok = wplua_pcall (L, nargs, 0, &error);
+  wplua_set_owner (L, prev_owner);
+  if (!ok) {
     lua_settop (L, top);
     wp_transition_return_error (transition, g_steal_pointer (&error));
     wp_lua_script_cleanup (self);
@@ -280,6 +328,7 @@ static void
 wp_lua_script_disable (WpPlugin * plugin)
 {
   WpLuaScript *self = WP_LUA_SCRIPT (plugin);
+  wp_lua_script_deactivate_objects (self);
   wp_lua_script_cleanup (self);
 }
 
