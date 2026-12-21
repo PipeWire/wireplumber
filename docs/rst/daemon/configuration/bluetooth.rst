@@ -149,6 +149,24 @@ https://docs.pipewire.org/page_man_pipewire-props_7.html - see the
    :Default value: ``none``
    :Type: string
 
+.. describe:: bluez5.bap.qos
+
+   Allowed LC3 QoS presets for BAP, unicast and broadcast. Useful when the
+   platform or Bluetooth chipset does not support all of them.
+
+   Supported presets (low-latency): ``8_1_1``, ``8_2_1``, ``16_1_1``,
+   ``16_2_1``, ``24_1_1``, ``24_2_1``, ``32_1_1``, ``32_2_1``, ``441_1_1``,
+   ``441_2_1``, ``48_1_1``, ``48_2_1``, ``48_3_1``, ``48_4_1``, ``48_5_1``,
+   ``48_6_1``.
+
+   Supported presets (high-reliability): ``8_1_2``, ``8_2_2``, ``16_1_2``,
+   ``16_2_2``, ``24_1_2``, ``24_2_2``, ``32_1_2``, ``32_2_2``, ``441_1_2``,
+   ``441_2_2``, ``48_1_2``, ``48_2_2``, ``48_3_2``, ``48_4_2``, ``48_5_2``,
+   ``48_6_2``.
+
+   :Default value: all presets
+   :Type: array of strings
+
 MIDI Monitor Properties
 -----------------------
 
