@@ -583,6 +583,8 @@ wp_impl_node_activate_execute_step (WpObject * object,
               "failed to export node: %s", g_strerror (err)));
     break;
   }
+  case WP_TRANSITION_STEP_ERROR:
+    break;
   default:
     g_assert_not_reached ();
   }
