@@ -9,11 +9,10 @@ msgstr ""
 "Project-Id-Version: WirePlumber master\n"
 "Report-Msgid-Bugs-To: https://gitlab.freedesktop.org/pipewire/wireplumber/-/"
 "issues\n"
-"POT-Creation-Date: 2026-05-24 06:59+0000\n"
-"PO-Revision-Date: 2026-07-03 19:15+0200\n"
+"POT-Creation-Date: 2026-12-17 13:54+0000\n"
+"PO-Revision-Date: 2026-12-21 09:20+0100\n"
 "Last-Translator: Martin Srebotnjak <miles@filmsi.net>\n"
-"Language-Team: Slovenian GNOME Translation Team <gnome-"
-"si@googlegroups.com>\n"
+"Language-Team: Slovenian GNOME Translation Team <gnome-si@googlegroups.com>\n"
 "Language: sl\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -29,10 +28,52 @@ msgstr ""
 #.
 #. SPDX-License-Identifier: MIT
 #. unique device/node name tables
+#. graphics card descriptions: desc = gpu_descs_table[device_name]
 #. SPA ids to node names: name = id_name_table[device_id][node_id]
+#. nodes still being created: node = pending_nodes_table["device_id:node_id"]
+#. node error recovery state: recovery = device_recovery_table[device_name]
+#. recovery attempts are reset if the device runs this long without errors
+#. %s is the channel mapping, so in practice mostly either "5.1" or "7.1"
+#: src/scripts/monitors/alsa.lua:79
+msgid "AC-3 Stereo"
+msgstr "Stereo AC-3"
+
+#: src/scripts/monitors/alsa.lua:80
+#, lua-format
+msgid "AC-3 %s Surround"
+msgstr "Prostorski zvok AC-3 %s"
+
+#: src/scripts/monitors/alsa.lua:82
+msgid "DTS Stereo"
+msgstr "Stereo DTS"
+
+#: src/scripts/monitors/alsa.lua:83
+#, lua-format
+msgid "DTS %s Surround"
+msgstr "Prostorski zvok DTS %s"
+
+#: src/scripts/monitors/alsa.lua:85
+msgid "Stereo"
+msgstr "Stereo"
+
+#: src/scripts/monitors/alsa.lua:86
+#, lua-format
+msgid "%s Surround"
+msgstr "Prostorski zvok %s"
+
+#. /wireplumber.settings.schema/stream.features.audio.mono/name
+#: src/scripts/monitors/alsa.lua:90 wireplumber.conf
+msgid "Mono"
+msgstr "Mono"
+
+#. There can be more than one subwoofer
+#. ACP sets this on HDMI and encoder nodes, where it is more useful
+#. Include the product name in description if HDMI node for better UX
+#. UCM device descriptions and ACP port descriptions lack channels
+#. also sanitize description, replace ':' with ' '
 #. create the underlying hidden ALSA node
 #. not suitable for loopback
-#: src/scripts/monitors/alsa.lua:106
+#: src/scripts/monitors/alsa.lua:197
 #, lua-format
 msgid "Split %s"
 msgstr "Razdeli %s"
@@ -40,12 +81,21 @@ msgstr "Razdeli %s"
 #. Connect ObjectConfig events to the right node
 #. Find the device for this node
 #. Get current profile
+#. Closing the device re-opens all its nodes, so make sure errors from the
+#. other nodes of the same device are ignored if a recovery is pending.
+#. Only count errors that happen shortly after the last recovery, so that
+#. sporadic errors on long-running devices are always recovered.
 #. Close the ALSA device by setting the profile to Off
-#. Re-open the ALSA device by restoring the profile after one second
+#. Re-open the ALSA device by restoring the profile after a delay
+#. The device may have been removed or re-created in the meantime
+#. remove a node that is still being created because we are replacing it
 #. set the device id and spa factory name; REQUIRED, do not change
 #. set the default pause-on-idle setting
 #. try to negotiate the max amount of channels
 #. set priority
+#. UCM playback profiles are named "<verb>: <device>: sink" and never
+#. match the ACP prefixes above; give the conventional HiFi verb the
+#. analog bonus so codec outputs win over e.g. HDMI fallback sinks
 #. ensure the node has a media class
 #. ensure the node has a name
 #. sanitize name
@@ -53,28 +103,49 @@ msgstr "Razdeli %s"
 #. and a nick
 #. also sanitize nick, replace ':' with ' '
 #. ensure the node has a description
-#. also sanitize description, replace ':' with ' '
 #. add api.alsa.card.* and alsa.* properties for rule matching purposes
+#. add device form-factor property for rule matching purposes
 #. add cpu.vm.name for rule matching purposes
 #. apply properties from rules defined in JSON .conf file
+#. rules may have changed the description or what it is built from
 #. handle split HW node
 #. create split PCM node
 #. create the node
+#. the node was replaced or removed while being created
 #. ensure the device has an appropriate name
 #. deduplicate devices with the same name
 #. ensure the device has a description
-#: src/scripts/monitors/alsa.lua:501
+#: src/scripts/monitors/alsa.lua:693
 msgid "Loopback"
 msgstr "Povratna zanka"
 
-#: src/scripts/monitors/alsa.lua:503
+#: src/scripts/monitors/alsa.lua:695
 msgid "Built-in Audio"
 msgstr "Vgrajen zvok"
 
-#: src/scripts/monitors/alsa.lua:505
+#: src/scripts/monitors/alsa.lua:697
 msgid "Modem"
 msgstr "Modem"
 
+#: src/scripts/monitors/alsa.lua:703
+#, lua-format
+msgid "%s External Graphics Card"
+msgstr "Zunanja grafična kartica %s"
+
+#: src/scripts/monitors/alsa.lua:704
+msgid "External Graphics Card"
+msgstr "Zunanja grafična kartica"
+
+#: src/scripts/monitors/alsa.lua:706
+#, lua-format
+msgid "%s Graphics Card"
+msgstr "Grafična kartica %s"
+
+#: src/scripts/monitors/alsa.lua:707
+msgid "Graphics Card"
+msgstr "Grafična kartica"
+
+#. number cards of the same vendor, starting with the second one
 #. ensure the device has a nick
 #. set the icon name
 #. form factor -> icon
@@ -142,6 +213,32 @@ msgstr "Vgrajena sprednja kamera"
 #: src/scripts/monitors/libcamera/name-node.lua:63
 msgid "Built-in Back Camera"
 msgstr "Vgrajena hrbtna kamera"
+
+#. /wireplumber.settings.schema/bluetooth.autoswitch-restore-timeout/description
+#: wireplumber.conf
+msgid ""
+"How long to wait, in milliseconds, before restoring the previous profile "
+"when recording stops"
+msgstr ""
+"Dolžina čakanja v ms, preden obnovi predhodni profil, ko se snemanje ustavi"
+
+#. /wireplumber.settings.schema/bluetooth.autoswitch-restore-timeout/name
+#: wireplumber.conf
+msgid "Auto-switch restore timeout"
+msgstr "Časovni zamik obnovitve samodejnega preklopa"
+
+#. /wireplumber.settings.schema/bluetooth.autoswitch-switch-timeout/description
+#: wireplumber.conf
+msgid ""
+"How long to wait, in milliseconds, before switching to headset mode when "
+"recording starts"
+msgstr ""
+"Dolžina čakanja v ms, preden preklopi v način slušalk, ko se snemanje začne"
+
+#. /wireplumber.settings.schema/bluetooth.autoswitch-switch-timeout/name
+#: wireplumber.conf
+msgid "Auto-switch timeout"
+msgstr "Časovni zamik samodejnega preklopa"
 
 #. /wireplumber.settings.schema/bluetooth.autoswitch-to-headset-profile/description
 #: wireplumber.conf
@@ -260,6 +357,20 @@ msgstr ""
 msgid "Allow moving streams"
 msgstr "Omogoči premik tokov"
 
+#. /wireplumber.settings.schema/linking.allow-passthrough/description
+#: wireplumber.conf
+msgid ""
+"Always allow passthrough streams by unlinking preexisting streams from their "
+"target"
+msgstr ""
+"Vedno dovoli prepuščanje tokov z umikom povezave predobstoječih tokov od "
+"njihovih tarč"
+
+#. /wireplumber.settings.schema/linking.allow-passthrough/name
+#: wireplumber.conf
+msgid "Allow passthrough"
+msgstr "Dovoli prepuščanje"
+
 #. /wireplumber.settings.schema/linking.follow-default-target/description
 #: wireplumber.conf
 msgid "Streams connected to the default device follow when default changes"
@@ -318,102 +429,97 @@ msgstr "Časovna omejitev odkrivanja kamere v milisekundah"
 msgid "Discovery timeout"
 msgstr "Časovna omejitev odkrivanja"
 
-#. /wireplumber.settings.schema/node.features.audio.control-port/description
+#. /wireplumber.settings.schema/stream.default-capture-volume/description
 #: wireplumber.conf
-msgid "Enable control ports on audio nodes"
-msgstr "Omogoči nadzorna vrata na zvočnih vozliščih"
+msgid "The default volume for capture streams"
+msgstr "Privzeta glasnost za zajemalne tokove"
 
-#. /wireplumber.settings.schema/node.features.audio.control-port/name
-#: wireplumber.conf
-msgid "Control ports"
-msgstr "Nadzorna vrata"
-
-#. /wireplumber.settings.schema/node.features.audio.monitor-ports/description
-#: wireplumber.conf
-msgid "Enable monitor ports on audio nodes"
-msgstr "Omogoči vrata nadzornih zvočnikov na zvočnih vozliščih"
-
-#. /wireplumber.settings.schema/node.features.audio.monitor-ports/name
-#: wireplumber.conf
-msgid "Monitor ports"
-msgstr "Vrata zvočnih monitorjev"
-
-#. /wireplumber.settings.schema/node.features.audio.mono/description
-#: wireplumber.conf
-msgid "Configure all audio device sink nodes in MONO"
-msgstr "Prilagodi vsa vozlišča zvokovnih ponorov v MONO"
-
-#. /wireplumber.settings.schema/node.features.audio.mono/name
-#: wireplumber.conf
-msgid "Mono"
-msgstr "Mono"
-
-#. /wireplumber.settings.schema/node.features.audio.no-dsp/description
-#: wireplumber.conf
-msgid "Do not convert audio to F32 format"
-msgstr "Ne pretvarj zvoka v zapis F32"
-
-#. /wireplumber.settings.schema/node.features.audio.no-dsp/name
-#: wireplumber.conf
-msgid "No DSP"
-msgstr "Brez DSP"
-
-#. /wireplumber.settings.schema/node.restore-default-targets/description
-#: wireplumber.conf
-msgid "Remember and restore default audio/video input/output devices"
-msgstr "Pomni in obnovi privzete zvočne/video vhodne/izhodne naprave"
-
-#. /wireplumber.settings.schema/node.restore-default-targets/name
-#: wireplumber.conf
-msgid "Restore default target"
-msgstr "Obnovi privzeti cilj"
-
-#. /wireplumber.settings.schema/node.stream.default-capture-volume/description
-#: wireplumber.conf
-msgid "The default volume for capture nodes"
-msgstr "Privzeta glasnost za vozlišča zajema"
-
-#. /wireplumber.settings.schema/node.stream.default-capture-volume/name
+#. /wireplumber.settings.schema/stream.default-capture-volume/name
 #: wireplumber.conf
 msgid "Default capture volume"
 msgstr "Privzeta glasnost zajemanja"
 
-#. /wireplumber.settings.schema/node.stream.default-media-role/description
+#. /wireplumber.settings.schema/stream.default-media-role/description
 #: wireplumber.conf
 msgid "Default media.role to assign on streams that do not specify it"
 msgstr "Privzeta media.role, ki jo dodelite tokovom, ki je nimajo določene"
 
-#. /wireplumber.settings.schema/node.stream.default-media-role/name
+#. /wireplumber.settings.schema/stream.default-media-role/name
 #: wireplumber.conf
 msgid "Default media role"
 msgstr "Privzeta vloga predstavnosti"
 
-#. /wireplumber.settings.schema/node.stream.default-playback-volume/description
+#. /wireplumber.settings.schema/stream.default-playback-volume/description
 #: wireplumber.conf
-msgid "The default volume for playback nodes"
-msgstr "Privzeta glasnost vozlišč za predvajanje"
+msgid "The default volume for playback streams"
+msgstr "Privzeta glasnost za predvajalne tokove"
 
-#. /wireplumber.settings.schema/node.stream.default-playback-volume/name
+#. /wireplumber.settings.schema/stream.default-playback-volume/name
 #: wireplumber.conf
 msgid "Default playback volume"
 msgstr "Privzeta glasnost predvajanja"
 
-#. /wireplumber.settings.schema/node.stream.restore-props/description
+#. /wireplumber.settings.schema/stream.features.audio.control-port/description
+#: wireplumber.conf
+msgid "Enable control ports on audio streams"
+msgstr "Omogoči nadzorna vrata na zvočnih tokovih"
+
+#. /wireplumber.settings.schema/stream.features.audio.control-port/name
+#: wireplumber.conf
+msgid "Control ports"
+msgstr "Nadzorna vrata"
+
+#. /wireplumber.settings.schema/stream.features.audio.monitor-ports/description
+#: wireplumber.conf
+msgid "Enable monitor ports on audio streams"
+msgstr "Omogoči vrata nadzornih zvočnikov na zvočnih tokovih"
+
+#. /wireplumber.settings.schema/stream.features.audio.monitor-ports/name
+#: wireplumber.conf
+msgid "Monitor ports"
+msgstr "Vrata zvočnih monitorjev"
+
+#. /wireplumber.settings.schema/stream.features.audio.mono/description
+#: wireplumber.conf
+msgid "Configure all audio device sink streams in MONO"
+msgstr "Prilagodi vse ponore tokov zvočnih naprav v MONO"
+
+#. /wireplumber.settings.schema/stream.features.audio.no-dsp/description
+#: wireplumber.conf
+msgid "Do not convert audio to F32 format"
+msgstr "Ne pretvarj zvoka v zapis F32"
+
+#. /wireplumber.settings.schema/stream.features.audio.no-dsp/name
+#: wireplumber.conf
+msgid "No DSP"
+msgstr "Brez DSP"
+
+#. /wireplumber.settings.schema/stream.restore-default-targets/description
+#: wireplumber.conf
+msgid "Remember and restore default audio/video input/output devices"
+msgstr "Pomni in obnovi privzete zvočne/video vhodne/izhodne naprave"
+
+#. /wireplumber.settings.schema/stream.restore-default-targets/name
+#: wireplumber.conf
+msgid "Restore default target"
+msgstr "Obnovi privzeti cilj"
+
+#. /wireplumber.settings.schema/stream.restore-props/description
 #: wireplumber.conf
 msgid "Remember and restore properties of streams"
 msgstr "Pomni in obnovi lastnosti tokov"
 
-#. /wireplumber.settings.schema/node.stream.restore-props/name
+#. /wireplumber.settings.schema/stream.restore-props/name
 #: wireplumber.conf
 msgid "Restore properties"
 msgstr "Obnovi lastnosti"
 
-#. /wireplumber.settings.schema/node.stream.restore-target/description
+#. /wireplumber.settings.schema/stream.restore-target/description
 #: wireplumber.conf
 msgid "Remember and restore stream targets"
 msgstr "Pomni in obnovi cilje toka"
 
-#. /wireplumber.settings.schema/node.stream.restore-target/name
+#. /wireplumber.settings.schema/stream.restore-target/name
 #: wireplumber.conf
 msgid "Restore target"
 msgstr "Obnovi cilj"
