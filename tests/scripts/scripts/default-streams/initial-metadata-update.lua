@@ -31,6 +31,18 @@ local expected_values_table = {
   ["video-source-device-node"] = "default.configured.video.source",
 }
 
+-- restart the metadata only after the default-streams state has stored all
+-- the keys, as their pending events are dropped with the metadata
+local stored_count = 0
+
+function keyStored ()
+  stored_count = stored_count + 1
+  if stored_count == 3 then
+    tu.restartPlugin ("script:metadata.lua")
+    device_match_count = 0
+  end
+end
+
 SimpleEventHook {
   name = "node/test-default-streams",
   interests = {
@@ -47,13 +59,32 @@ SimpleEventHook {
 
     device_match_count = device_match_count + 1
 
-    tu.default_metadata:set (0, key, "Spa:String:JSON",
-        Json.Object { ["name"] = name, ["stream"] = "test-group" }:to_string ())
+    local value =
+        Json.Object { ["name"] = name, ["stream"] = "test-group" }:to_string ()
 
-    if device_match_count == 3 then
-      tu.restartPlugin ("script:metadata.lua")
-      device_match_count = 0
+    -- an unchanged key is already stored and emits no metadata-changed
+    if tu.default_metadata:find (0, key) == value then
+      keyStored ()
+    else
+      tu.default_metadata:set (0, key, "Spa:String:JSON", value)
     end
+  end
+}:register ()
+
+SimpleEventHook {
+  name = "test-default-streams/restart-metadata",
+  after = "default-streams/store-configured-default-streams",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "metadata-changed" },
+      Constraint { "metadata.name", "=", "default" },
+      Constraint { "event.subject.key", "c", "default.configured.audio.sink",
+          "default.configured.audio.source", "default.configured.video.source"
+      },
+    },
+  },
+  execute = function (event)
+    keyStored ()
   end
 }:register ()
 
