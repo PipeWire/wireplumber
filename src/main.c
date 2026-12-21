@@ -47,6 +47,7 @@ typedef struct
   WpCore *core;
   GMainLoop *loop;
   gint exit_code;
+  gboolean stopping;
 } WpDaemon;
 
 static void
@@ -82,6 +83,7 @@ signal_handler (int signal, gpointer data)
     wp_info ("stopped by signal: %s", strsignal (signal));
   else
     wp_notice ("stopped by signal: %s", strsignal (signal));
+  d->stopping = TRUE;
   daemon_exit (d, WP_EXIT_OK);
   return G_SOURCE_CONTINUE;
 }
@@ -110,6 +112,10 @@ on_core_activated (WpObject * core, GAsyncResult * res, WpDaemon * d)
   g_autoptr (GError) error = NULL;
 
   if (!wp_object_activate_finish (core, res, &error)) {
+    /* stopped by a signal before the activation finished */
+    if (d->stopping)
+      return;
+
     fprintf (stderr, "%s\n", error->message);
 
     switch (error->code) {
