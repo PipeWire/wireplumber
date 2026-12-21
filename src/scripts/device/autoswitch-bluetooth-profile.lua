@@ -579,13 +579,13 @@ local device_profile_changed_hook = SimpleEventHook {
   execute = function (event)
     local device = event:get_subject ()
 
-    -- Always save the current profile when it changes
+    -- Don't let "off" overwrite the profile to restore when capture stops
     local cur_profile = getCurrentProfile (device)
     if cur_profile ~= nil then
       if isHeadsetProfile (device, cur_profile) then
         log:info (device, "Saving headset profile " .. cur_profile.name)
         saveHeadsetProfile (device, cur_profile.name, cur_profile.save)
-      else
+      elseif cur_profile.name ~= "off" then
         log:info (device, "Saving non-headset profile " .. cur_profile.name)
         saveNonHeadsetProfile (device, cur_profile.name)
       end
