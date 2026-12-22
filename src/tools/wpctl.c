@@ -173,6 +173,13 @@ G_DEFINE_AUTO_CLEANUP_CLEAR_FUNC (WpCtl, wp_ctl_clear)
 static void
 async_quit (WpConnection * connection, GAsyncResult *res, WpCtl * self)
 {
+  g_autoptr (GError) error = NULL;
+
+  wp_connection_sync_finish (connection, res, &error);
+  if (error) {
+    fprintf (stderr, "%s\n", error->message);
+    self->exit_code = 3;
+  }
   g_main_loop_quit (self->loop);
 }
 
@@ -244,6 +251,20 @@ parse_pid (gboolean is_name, gchar *arg, guint64 *result, GError **error)
     return FALSE;
   }
   *result = pid;
+  return TRUE;
+}
+
+static gboolean
+parse_index (const gchar *arg, gint *result, GError **error)
+{
+  gchar *end;
+  long index = strtol (arg, &end, 10);
+  if (end == arg || *end != '\0' || index < 0 || index > G_MAXINT) {
+    g_set_error (error, wpctl_error_domain_quark(), 0,
+        "'%s' is not a valid index", arg);
+    return FALSE;
+  }
+  *result = index;
   return TRUE;
 }
 
@@ -1786,7 +1807,10 @@ do_set_mute (WpCtl * self, WpStream *stream)
   else
     mute = !!cmdline.set_mute.mute;
 
-  wp_audio_mixer_set_mute (mixer, WP_AUDIO_STREAM (stream), mute);
+  if (wp_audio_mixer_set_mute (mixer, WP_AUDIO_STREAM (stream), mute) < 0) {
+    print_stream_unsupported (stream, "mute");
+    return FALSE;
+  }
 
   return TRUE;
 }
@@ -2044,7 +2068,8 @@ set_profile_parse_positional (gint argc, gchar ** argv, GError **error)
     return FALSE;
   }
 
-  cmdline.set_profile.index = atoi (argv[3]);
+  if (!parse_index (argv[3], &cmdline.set_profile.index, error))
+    return FALSE;
   return parse_id (true, true, cmdline.set_profile.is_name, argv[2],
       &cmdline.set_profile.id, &cmdline.set_profile.name, error);
 }
@@ -2083,12 +2108,15 @@ set_profile_run (WpCtl * self)
     fprintf (stderr, "Object '%d' not found\n", node_id);
     goto out;
   }
-  wp_pipewire_object_set_param (proxy, "Profile", 0,
+  if (wp_pipewire_object_set_param (proxy, "Profile", 0,
       wp_spa_pod_new_object (
         "Spa:Pod:Object:Param:Profile", "Profile",
         "index", "i", cmdline.set_profile.index,
         "save", "b", TRUE,
-        NULL));
+        NULL)) < 0) {
+    fprintf (stderr, "Failed to set profile on object '%u'\n", node_id);
+    goto out;
+  }
   wp_connection_sync (wp_core_get_connection (self->core),
       NULL, (GAsyncReadyCallback) async_quit, self);
   return;
@@ -2547,7 +2575,8 @@ set_route_parse_positional (gint argc, gchar ** argv, GError **error)
     return FALSE;
   }
 
-  cmdline.set_route.index = atoi (argv[3]);
+  if (!parse_index (argv[3], &cmdline.set_route.index, error))
+    return FALSE;
   return parse_id (true, true, cmdline.set_route.is_name, argv[2],
       &cmdline.set_route.id, &cmdline.set_route.name, error);
 }
@@ -2608,12 +2637,15 @@ set_route_run (WpCtl * self)
     goto out;
   }
 
-  wp_pipewire_object_set_param (device_proxy, "Route", 0,
+  if (wp_pipewire_object_set_param (device_proxy, "Route", 0,
       wp_spa_pod_new_object (
         "Spa:Pod:Object:Param:Route", "Route",
         "index", "i", cmdline.set_route.index,
         "device", "i", route_device,
-        NULL));
+        NULL)) < 0) {
+    fprintf (stderr, "Failed to set route on device '%u'\n", device_id);
+    goto out;
+  }
   wp_connection_sync (wp_core_get_connection (self->core),
       NULL, (GAsyncReadyCallback) async_quit, self);
   return;
