@@ -1856,7 +1856,7 @@ stream_set_props_param (lua_State *L)
     lua_pop (L, 1);
   }
 
-  lua_pushboolean (L, wp_stream_set_props_param_array (stream, names->len,
+  lua_pushinteger (L, wp_stream_set_props_param_array (stream, names->len,
       (const gchar * const *) names->pdata, (WpSpaPod * const *) values->pdata));
   return 1;
 }

@@ -31,7 +31,7 @@ end
 local function setNewVolume (stream)
   count = 0
   event_count = 0
-  assert (stream:set_props_param { volume = Pod.Float (0.25) })
+  assert (stream:set_props_param { volume = Pod.Float (0.25) } >= 0)
 
   tu.waitUntil (function () return last_volume == 0.25 end, function ()
     Core.timeout_add (500, function ()
@@ -49,7 +49,7 @@ end
 local function setSameVolume (stream)
   count = 0
   event_count = 0
-  assert (stream:set_props_param { volume = Pod.Float (0.5) })
+  assert (stream:set_props_param { volume = Pod.Float (0.5) } >= 0)
 
   Core.timeout_add (500, function ()
     Log.info ("params-changed emitted " .. tostring (count) ..
@@ -84,7 +84,7 @@ SimpleEventHook {
       end
     end)
 
-    assert (stream:set_props_param { volume = Pod.Float (0.5) })
+    assert (stream:set_props_param { volume = Pod.Float (0.5) } >= 0)
     tu.waitUntil (function () return last_volume == 0.5 end, function ()
       -- give the remaining Props changes time to arrive
       Core.timeout_add (500, function ()

@@ -295,8 +295,9 @@ Stream methods
    :param self: the stream
    :param table props: the :ref:`Spa Pod <lua_spa_pod>` values of the props,
       indexed by their names
-   :returns: whether the param was set
-   :rtype: boolean
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 AudioStream methods
 -------------------

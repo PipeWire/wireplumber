@@ -1123,13 +1123,14 @@ wp_stream_enum_params_sync (WpStream *self, const gchar * id)
  * \param first_prop the name of the first property, such as "volume"
  * \param ... the value of the first property as a (transfer none) WpSpaPod,
  *   followed by other name/value pairs, terminated with NULL
- * \returns TRUE if the param was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno; see
+ *   wp_pipewire_object_set_param()
  */
-gboolean
+gint
 wp_stream_set_props_param (WpStream * self, const gchar *first_prop, ...)
 {
   va_list args;
-  gboolean res;
+  gint res;
 
   va_start (args, first_prop);
   res = wp_stream_set_props_param_valist (self, first_prop, args);
@@ -1146,9 +1147,10 @@ wp_stream_set_props_param (WpStream * self, const gchar *first_prop, ...)
  * \param first_prop the name of the first property, such as "volume"
  * \param args the value of the first property as a (transfer none) WpSpaPod,
  *   followed by other name/value pairs, terminated with NULL
- * \returns TRUE if the param was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno; see
+ *   wp_pipewire_object_set_param()
  */
-gboolean
+gint
 wp_stream_set_props_param_valist (WpStream * self,
     const gchar *first_prop, va_list args)
 {
@@ -1179,9 +1181,10 @@ wp_stream_set_props_param_valist (WpStream * self,
  *   "volume"
  * \param values (array length=n_props) (transfer none): the values of the
  *   properties
- * \returns TRUE if the param was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno; see
+ *   wp_pipewire_object_set_param()
  */
-gboolean
+gint
 wp_stream_set_props_param_array (WpStream * self, guint n_props,
     const gchar * const *names, WpSpaPod * const *values)
 {
@@ -1189,13 +1192,13 @@ wp_stream_set_props_param_array (WpStream * self, guint n_props,
   g_autoptr (WpSpaPodBuilder) b = NULL;
   const gchar *port_group;
 
-  g_return_val_if_fail (WP_IS_STREAM (self), FALSE);
+  g_return_val_if_fail (WP_IS_STREAM (self), -EINVAL);
   g_return_val_if_fail (wp_object_get_active_features (WP_OBJECT (self)) &
-      WP_STREAM_FEATURE_ACTIVE, FALSE);
-  g_return_val_if_fail (n_props > 0 && names && values, FALSE);
+      WP_STREAM_FEATURE_ACTIVE, -EINVAL);
+  g_return_val_if_fail (n_props > 0 && names && values, -EINVAL);
 
   node = wp_stream_get_node (self);
-  g_return_val_if_fail (node, FALSE);
+  g_return_val_if_fail (node, -EINVAL);
 
   b = wp_spa_pod_builder_new_object ("Spa:Pod:Object:Param:Props", "Props");
   port_group = wp_stream_get_port_group (self);
@@ -1205,13 +1208,13 @@ wp_stream_set_props_param_array (WpStream * self, guint n_props,
     wp_spa_pod_builder_add (b, "id-00000002", "s", port_group, NULL);
 
   for (guint i = 0; i < n_props; i++) {
-    g_return_val_if_fail (names[i] && values[i], FALSE);
+    g_return_val_if_fail (names[i] && values[i], -EINVAL);
     wp_spa_pod_builder_add_property (b, names[i]);
     wp_spa_pod_builder_add_pod (b, values[i]);
   }
 
   return wp_pipewire_object_set_param (WP_PIPEWIRE_OBJECT (node), "Props", 0,
-      wp_spa_pod_builder_end (b)) >= 0;
+      wp_spa_pod_builder_end (b));
 }
 
 

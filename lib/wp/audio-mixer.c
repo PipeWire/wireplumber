@@ -509,7 +509,7 @@ set_prop (WpAudioMixer * self, WpAudioStream * stream, struct stream_info *info,
     const gchar *names[] = { name };
     WpSpaPod *values[] = { v };
     return wp_stream_set_props_param_array (WP_STREAM (stream), 1, names,
-        values);
+        values) >= 0;
   }
 
   device = wp_object_manager_lookup (self->om, WP_TYPE_DEVICE,
