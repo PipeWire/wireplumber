@@ -2965,6 +2965,19 @@ state_metadata_new (lua_State *L)
 }
 
 static int
+state_metadata_get_metadata (lua_State *L)
+{
+  WpStateMetadata *state_meta = wplua_checkobject (L, 1,
+      WP_TYPE_STATE_METADATA);
+  WpImplMetadata *metadata = wp_state_metadata_get_metadata (state_meta);
+  if (metadata)
+    wplua_pushobject (L, g_object_ref (metadata));
+  else
+    lua_pushnil (L);
+  return 1;
+}
+
+static int
 state_metadata_clear (lua_State *L)
 {
   WpStateMetadata *state_meta = wplua_checkobject (L, 1,
@@ -2996,6 +3009,7 @@ state_metadata_set (lua_State *L)
 }
 
 static const luaL_Reg state_metadata_methods[] = {
+  { "get_metadata", state_metadata_get_metadata },
   { "clear", state_metadata_clear },
   { "get", state_metadata_get },
   { "set", state_metadata_set },

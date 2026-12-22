@@ -844,6 +844,28 @@ wp_state_metadata_get_location (WpStateMetadata *self)
 }
 
 /*!
+ * \brief Gets the metadata object that holds the values of the state
+ *
+ * Changes made through the returned object are also saved in the state file.
+ *
+ * \ingroup wpstatemetadata
+ * \param self the state metadata
+ * \returns (transfer none) (nullable): the metadata, or NULL if the state
+ *   metadata has not been loaded
+ */
+WpImplMetadata *
+wp_state_metadata_get_metadata (WpStateMetadata *self)
+{
+  g_return_val_if_fail (WP_IS_STATE_METADATA (self), NULL);
+
+  if (!(wp_object_get_active_features (WP_OBJECT (self)) &
+      WP_STATE_METADATA_LOADED))
+    return NULL;
+
+  return self->metadata;
+}
+
+/*!
  * \brief Clears the state metadata and removes its file
  *
  * If the state metadata has not been loaded, this won't do anything.

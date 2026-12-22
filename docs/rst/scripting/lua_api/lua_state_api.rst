@@ -77,6 +77,14 @@ StateMetadata
    :returns: the new state metadata object
    :rtype: StateMetadata
 
+.. function:: StateMetadata.get_metadata(self)
+
+   Binds :c:func:`wp_state_metadata_get_metadata`
+
+   :returns: the metadata object that holds the values, or nil if the state
+             metadata is not activated
+   :rtype: ImplMetadata
+
 .. function:: StateMetadata.get(self, key)
 
    Binds :c:func:`wp_state_metadata_get`

@@ -11,6 +11,7 @@
 
 #include "properties.h"
 #include "core.h"
+#include "metadata.h"
 
 G_BEGIN_DECLS
 
@@ -75,6 +76,9 @@ const gchar * wp_state_metadata_get_name (WpStateMetadata *self);
 
 WP_API
 const gchar * wp_state_metadata_get_location (WpStateMetadata *self);
+
+WP_API
+WpImplMetadata * wp_state_metadata_get_metadata (WpStateMetadata *self);
 
 WP_API
 void wp_state_metadata_clear (WpStateMetadata *self);
