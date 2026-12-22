@@ -219,7 +219,6 @@ wp_client_update_permissions_array (WpClient * self,
 
   ret = pw_client_update_permissions (
       pwp, n_perm, permissions);
-  g_warn_if_fail (ret >= 0);
 
   return SPA_RESULT_IS_ASYNC (ret) ? SPA_RESULT_ASYNC_SEQ (ret) : ret;
 }
@@ -250,8 +249,6 @@ wp_client_update_properties (WpClient * self, WpProperties * updates)
 
   ret = pw_client_update_properties (
       pwp, wp_properties_peek_dict (upd));
-
-  g_warn_if_fail (ret >= 0);
 
   return SPA_RESULT_IS_ASYNC (ret) ? SPA_RESULT_ASYNC_SEQ (ret) : ret;
 }
