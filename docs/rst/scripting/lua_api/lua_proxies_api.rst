@@ -246,6 +246,9 @@ constants and the ``PermissionManager`` object that these methods work with.
 
    :param self: the proxy
    :param table perms: the permissions to update for this client
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 .. function:: Client.attach_permission_manager(self, pm)
 

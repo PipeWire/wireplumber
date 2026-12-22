@@ -25,18 +25,18 @@ WP_API
 G_DECLARE_FINAL_TYPE (WpClient, wp_client, WP, CLIENT, WpGlobalProxy)
 
 WP_API
-void wp_client_send_error (WpClient * self, guint32 id, int res,
+gint wp_client_send_error (WpClient * self, guint32 id, int res,
     const gchar * message);
 
 WP_API
-void wp_client_update_permissions (WpClient * self, guint n_perm, ...);
+gint wp_client_update_permissions (WpClient * self, guint n_perm, ...);
 
 WP_API
-void wp_client_update_permissions_array (WpClient * self,
+gint wp_client_update_permissions_array (WpClient * self,
     guint n_perm, const struct pw_permission *permissions);
 
 WP_API
-void wp_client_update_properties (WpClient * self, WpProperties * updates);
+gint wp_client_update_properties (WpClient * self, WpProperties * updates);
 
 WP_API
 void wp_client_attach_permission_manager (WpClient *self,

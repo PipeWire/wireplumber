@@ -2623,9 +2623,9 @@ client_update_permissions (lua_State *L)
     lua_pop (L, 1);
   }
 
-  wp_client_update_permissions_array (client, arr->len,
-      (const struct pw_permission *) arr->data);
-  return 0;
+  lua_pushinteger (L, wp_client_update_permissions_array (client, arr->len,
+      (const struct pw_permission *) arr->data));
+  return 1;
 }
 
 static int
@@ -2639,8 +2639,8 @@ client_update_properties (lua_State *L)
   else
     properties = wp_properties_ref (wplua_checkboxed (L, 2, WP_TYPE_PROPERTIES));
 
-  wp_client_update_properties (client, properties);
-  return 0;
+  lua_pushinteger (L, wp_client_update_properties (client, properties));
+  return 1;
 }
 
 static int
@@ -2650,8 +2650,8 @@ client_send_error (lua_State *L)
   guint id = luaL_checkinteger (L, 2);
   int res = luaL_checkinteger (L, 3);
   const char *message = luaL_checkstring (L, 4);
-  wp_client_send_error (client, id, res, message);
-  return 0;
+  lua_pushinteger (L, wp_client_send_error (client, id, res, message));
+  return 1;
 }
 
 static int

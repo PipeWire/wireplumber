@@ -11,6 +11,9 @@
 #include "private/pipewire-object-mixin.h"
 #include "private/permission-manager.h"
 
+#include <errno.h>
+#include <spa/utils/result.h>
+
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-client")
 
 /*! \defgroup wpclient WpClient */
@@ -139,19 +142,23 @@ wp_client_pw_object_mixin_priv_interface_init (
  * \param id the global id to report the error on
  * \param res an errno style error code
  * \param message the error message string
+ * \returns the sequence number of the request (>= 0), or a negative errno
  */
-void
+gint
 wp_client_send_error (WpClient * self, guint32 id, int res,
     const gchar * message)
 {
   struct pw_client *pwp;
+  gint ret;
 
-  g_return_if_fail (WP_IS_CLIENT (self));
+  g_return_val_if_fail (WP_IS_CLIENT (self), -EINVAL);
 
   pwp = (struct pw_client *) wp_proxy_get_pw_proxy (WP_PROXY (self));
-  g_return_if_fail (pwp != NULL);
+  g_return_val_if_fail (pwp != NULL, -EINVAL);
 
-  pw_client_error (pwp, id, res, message);
+  ret = pw_client_error (pwp, id, res, message);
+
+  return SPA_RESULT_IS_ASYNC (ret) ? SPA_RESULT_ASYNC_SEQ (ret) : ret;
 }
 
 /*!
@@ -166,8 +173,9 @@ wp_client_send_error (WpClient * self, guint32 id, int res,
  * \param ... \a n_perm pairs of guint32 numbers; the first number is the
  *   object id and the second is the permissions that this client should have
  *   on this object
+ * \returns the sequence number of the request (>= 0), or a negative errno
  */
-void
+gint
 wp_client_update_permissions (WpClient * self, guint n_perm, ...)
 {
   va_list args;
@@ -181,7 +189,7 @@ wp_client_update_permissions (WpClient * self, guint n_perm, ...)
   }
   va_end (args);
 
-  wp_client_update_permissions_array (self, n_perm, perm);
+  return wp_client_update_permissions_array (self, n_perm, perm);
 }
 
 /*!
@@ -195,22 +203,25 @@ wp_client_update_permissions (WpClient * self, guint n_perm, ...)
  * \param n_perm the number of permissions specified in the \a permissions array
  * \param permissions (array length=n_perm) (element-type pw_permission): an array
  *    of permissions per object id
+ * \returns the sequence number of the request (>= 0), or a negative errno
  */
-void
+gint
 wp_client_update_permissions_array (WpClient * self,
     guint n_perm, const struct pw_permission *permissions)
 {
   struct pw_client *pwp;
-  int client_update_permissions_result;
+  gint ret;
 
-  g_return_if_fail (WP_IS_CLIENT (self));
+  g_return_val_if_fail (WP_IS_CLIENT (self), -EINVAL);
 
   pwp = (struct pw_client *) wp_proxy_get_pw_proxy (WP_PROXY (self));
-  g_return_if_fail (pwp != NULL);
+  g_return_val_if_fail (pwp != NULL, -EINVAL);
 
-  client_update_permissions_result = pw_client_update_permissions (
+  ret = pw_client_update_permissions (
       pwp, n_perm, permissions);
-  g_warn_if_fail (client_update_permissions_result >= 0);
+  g_warn_if_fail (ret >= 0);
+
+  return SPA_RESULT_IS_ASYNC (ret) ? SPA_RESULT_ASYNC_SEQ (ret) : ret;
 }
 
 /*!
@@ -222,24 +233,27 @@ wp_client_update_permissions_array (WpClient * self,
  * \param self the client
  * \param updates (transfer full): updates to apply to the properties of
  *    \a self; this does not need to include properties that have not changed
+ * \returns the sequence number of the request (>= 0), or a negative errno
  */
-void
+gint
 wp_client_update_properties (WpClient * self, WpProperties * updates)
 {
   g_autoptr (WpProperties) upd = updates;
   struct pw_client *pwp;
-  int client_update_properties_result;
+  gint ret;
 
-  g_return_if_fail (WP_IS_CLIENT (self));
-  g_return_if_fail (updates != NULL);
+  g_return_val_if_fail (WP_IS_CLIENT (self), -EINVAL);
+  g_return_val_if_fail (updates != NULL, -EINVAL);
 
   pwp = (struct pw_client *) wp_proxy_get_pw_proxy (WP_PROXY (self));
-  g_return_if_fail (pwp != NULL);
+  g_return_val_if_fail (pwp != NULL, -EINVAL);
 
-  client_update_properties_result = pw_client_update_properties (
+  ret = pw_client_update_properties (
       pwp, wp_properties_peek_dict (upd));
 
-  g_warn_if_fail (client_update_properties_result >= 0);
+  g_warn_if_fail (ret >= 0);
+
+  return SPA_RESULT_IS_ASYNC (ret) ? SPA_RESULT_ASYNC_SEQ (ret) : ret;
 }
 
 /*!
