@@ -1429,8 +1429,9 @@ spa_device_set_param (lua_State *L)
   WpSpaDevice *device = wplua_checkobject (L, 1, WP_TYPE_SPA_DEVICE);
   const gchar *id = luaL_checkstring (L, 2);
   WpSpaPod *pod = wplua_checkboxed (L, 3, WP_TYPE_SPA_POD);
-  wp_spa_device_set_param (device, id, 0, wp_spa_pod_ref (pod));
-  return 0;
+  lua_pushinteger (L, wp_spa_device_set_param (device, id, 0,
+      wp_spa_pod_ref (pod)));
+  return 1;
 }
 
 static int

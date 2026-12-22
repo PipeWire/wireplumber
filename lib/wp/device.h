@@ -63,7 +63,7 @@ WpIterator * wp_spa_device_enum_params_sync (WpSpaDevice * self,
     const gchar * id, WpSpaPod * filter);
 
 WP_API
-gboolean wp_spa_device_set_param (WpSpaDevice * self,
+gint wp_spa_device_set_param (WpSpaDevice * self,
     const gchar * id, guint32 flags, WpSpaPod * param);
 
 WP_API

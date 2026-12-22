@@ -110,6 +110,8 @@ Methods
    :param self: the spa device
    :param string param_name: the SPA param name to set, ex "Profile"
    :param Pod pod: a Spa Pod object containing the new params
+   :returns: 0 on success, or a negative errno if an error occurred
+   :rtype: integer
 
 .. function:: SpaDevice.iterate_managed_objects(self)
 

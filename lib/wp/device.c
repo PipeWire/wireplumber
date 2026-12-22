@@ -1097,10 +1097,10 @@ wp_spa_device_enum_params_sync (WpSpaDevice * self,
  * \param id the parameter id to set
  * \param flags optional flags or 0
  * \param param (transfer full): the parameter to set
- * \returns TRUE on success, FALSE if setting the param failed
+ * \returns 0 on success, or a negative errno
  * \since 0.5.15
  */
-gboolean
+gint
 wp_spa_device_set_param (WpSpaDevice * self,
     const gchar * id, guint32 flags, WpSpaPod * param)
 {
@@ -1109,14 +1109,14 @@ wp_spa_device_set_param (WpSpaDevice * self,
   const struct spa_pod *p;
   gint res;
 
-  g_return_val_if_fail (WP_IS_SPA_DEVICE (self), FALSE);
-  g_return_val_if_fail (id, FALSE);
-  g_return_val_if_fail (param, FALSE);
+  g_return_val_if_fail (WP_IS_SPA_DEVICE (self), -EINVAL);
+  g_return_val_if_fail (id, -EINVAL);
+  g_return_val_if_fail (param, -EINVAL);
 
   /* Translate the id */
   param_id = wp_spa_id_value_from_short_name ("Spa:Enum:ParamId", id);
   if (!param_id)
-    return FALSE;
+    return -EINVAL;
   id_val = wp_spa_id_value_number (param_id);
 
   p = wp_spa_pod_get_spa_pod (param);
@@ -1125,7 +1125,7 @@ wp_spa_device_set_param (WpSpaDevice * self,
   res = spa_device_set_param (self->device, id_val, flags, p);
   wp_proxy_unlock (WP_PROXY (self));
 
-  return res >= 0;
+  return res;
 }
 
 /*!
