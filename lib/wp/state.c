@@ -501,7 +501,6 @@ struct _WpStateMetadata
   guint timeout;
 
   gchar *location;
-  WpProperties *metadata_props;
   WpImplMetadata *metadata;
   GSource *timeout_source;
 };
@@ -590,9 +589,19 @@ state_metadata_load (WpStateMetadata *self)
 }
 
 static gboolean
-state_metadata_save (WpStateMetadata *self, WpProperties *props,
-    GError ** error)
+state_metadata_save (WpStateMetadata *self, GError ** error)
 {
+  g_autoptr (WpProperties) props = wp_properties_new_empty ();
+  g_autoptr (WpIterator) it = NULL;
+  g_auto (GValue) v = G_VALUE_INIT;
+
+  it = wp_impl_metadata_new_iterator (self->metadata, 0);
+  for (; wp_iterator_next (it, &v); g_value_unset (&v)) {
+    WpMetadataItem *mi = g_value_get_boxed (&v);
+    wp_properties_set (props, wp_metadata_item_get_key (mi),
+        wp_metadata_item_get_value (mi));
+  }
+
   state_metadata_ensure_location (self);
   return wp_state_save_internal (self->name, self->location, props, error);
 }
@@ -602,7 +611,7 @@ state_metadata_timeout_save_cb (WpStateMetadata *self)
 {
   g_autoptr (GError) error = NULL;
 
-  if (!state_metadata_save (self, self->metadata_props, &error))
+  if (!state_metadata_save (self, &error))
     wp_warning_object (self, "%s", error->message);
 
   g_clear_pointer (&self->timeout_source, g_source_unref);
@@ -634,9 +643,6 @@ state_metadata_save_after_timeout (WpStateMetadata *self)
 static void
 state_metadata_clear (WpStateMetadata *self)
 {
-  if (self->metadata_props)
-    wp_properties_clear (self->metadata_props);
-
   state_metadata_ensure_location (self);
   if (remove (self->location) < 0)
     wp_warning ("failed to remove %s: %s", self->location, g_strerror (errno));
@@ -648,9 +654,12 @@ on_state_metadata_changed (WpImplMetadata *m, guint32 subject,
 {
   WpStateMetadata * self = WP_STATE_METADATA (d);
 
+  /* The state is only stored in subject 0 */
+  if (subject != 0)
+    return;
+
   /* Save new key after timeout if valid. Otherwise just clear the state */
   if (key) {
-    wp_properties_set (self->metadata_props, key, value);
     if (value)
       wp_info_object (self, "key changed on state metadata '%s': %s = %s",
           self->name, key, value);
@@ -697,6 +706,7 @@ wp_state_metadata_activate_execute_step (WpObject * object,
 
   switch (step) {
   case STEP_LOAD: {
+    g_autoptr (WpProperties) props = NULL;
     g_autoptr (WpIterator) it = NULL;
     g_auto (GValue) v = G_VALUE_INIT;
 
@@ -705,9 +715,8 @@ wp_state_metadata_activate_execute_step (WpObject * object,
         wp_properties_new ("wireplumber.state", "true", NULL));
 
     /* Load the state keys into the metadata before exporting it */
-    g_return_if_fail (self->metadata_props == NULL);
-    self->metadata_props = state_metadata_load (self);
-    it = wp_properties_new_iterator (self->metadata_props);
+    props = state_metadata_load (self);
+    it = wp_properties_new_iterator (props);
     for (; wp_iterator_next (it, &v); g_value_unset (&v)) {
       WpPropertiesItem *pi = g_value_get_boxed (&v);
       wp_impl_metadata_set (self->metadata, 0, wp_properties_item_get_key (pi),
@@ -734,7 +743,11 @@ wp_state_metadata_deactivate (WpObject * object, WpObjectFeatures features)
   if (self->metadata)
     g_signal_handlers_disconnect_by_data (self->metadata, self);
 
-  g_clear_pointer (&self->metadata_props, wp_properties_unref);
+  /* Without the metadata there is nothing to save */
+  if (self->timeout_source)
+    g_source_destroy (self->timeout_source);
+  g_clear_pointer (&self->timeout_source, g_source_unref);
+
   g_clear_object (&self->metadata);
 
   wp_object_update_features (WP_OBJECT (self), 0, WP_OBJECT_FEATURES_ALL);
