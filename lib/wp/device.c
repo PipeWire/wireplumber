@@ -1128,9 +1128,9 @@ gboolean
 wp_spa_device_set_param (WpSpaDevice * self,
     const gchar * id, guint32 flags, WpSpaPod * param)
 {
+  g_autoptr (WpSpaPod) p = param;
   WpSpaIdValue param_id;
   guint32 id_val;
-  const struct spa_pod *p;
   gint res;
 
   g_return_val_if_fail (WP_IS_SPA_DEVICE (self), FALSE);
@@ -1143,10 +1143,9 @@ wp_spa_device_set_param (WpSpaDevice * self,
     return FALSE;
   id_val = wp_spa_id_value_number (param_id);
 
-  p = wp_spa_pod_get_spa_pod (param);
-
   wp_spa_device_lock (self);
-  res = spa_device_set_param (self->device, id_val, flags, p);
+  res = spa_device_set_param (self->device, id_val, flags,
+      wp_spa_pod_get_spa_pod (p));
   wp_spa_device_unlock (self);
 
   return res >= 0;
