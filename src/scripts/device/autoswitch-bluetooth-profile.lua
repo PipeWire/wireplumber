@@ -184,7 +184,7 @@ function switchDeviceToHeadsetProfile (dev_id, device_om, stream_om)
     }
     log:info (device, "Switching profile from: " .. cur_profile.name
           .. " to: " .. profile.name)
-    device:set_params ("Profile", pod)
+    device:set_param ("Profile", pod)
   else
     log:warning ("Could not find valid headset profile, not switching")
   end
@@ -234,7 +234,7 @@ function restoreProfile (dev_id, device_om)
     }
     log:info (device, "Restoring profile from: " .. cur_profile.name
           .. " to: " .. profile.name)
-    device:set_params ("Profile", pod)
+    device:set_param ("Profile", pod)
   else
     log:warning ("Could not find valid non-headset profile, not switching")
   end

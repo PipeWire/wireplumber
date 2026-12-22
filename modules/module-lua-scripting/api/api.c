@@ -2763,7 +2763,6 @@ static const luaL_Reg pipewire_object_methods[] = {
   { "enum_params", pipewire_object_enum_params },
   { "iterate_params", pipewire_object_iterate_params },
   { "set_param" , pipewire_object_set_param },
-  { "set_params" , pipewire_object_set_param }, /* deprecated, compat only */
   { "get_property", pipewire_object_get_property },
   { NULL, NULL }
 };

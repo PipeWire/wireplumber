@@ -142,7 +142,7 @@ function setOffloadActive(device, value)
   local pod = Pod.Object {
     "Spa:Pod:Object:Param:Props", "Props", bluetoothOffloadActive = value
   }
-  device:set_params("Props", pod)
+  device:set_param("Props", pod)
 end
 
 -- Set Offload active hook

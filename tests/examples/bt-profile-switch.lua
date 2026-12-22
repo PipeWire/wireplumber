@@ -57,7 +57,7 @@ function set_profile(profile_name)
       print("Setting profile of '"
             .. device.properties["device.description"]
             .. "' to: " .. desc)
-      device:set_params("Profile", pod)
+      device:set_param("Profile", pod)
     end
   end
 end
