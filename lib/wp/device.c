@@ -1104,9 +1104,9 @@ gint
 wp_spa_device_set_param (WpSpaDevice * self,
     const gchar * id, guint32 flags, WpSpaPod * param)
 {
+  g_autoptr (WpSpaPod) p = param;
   WpSpaIdValue param_id;
   guint32 id_val;
-  const struct spa_pod *p;
   gint res;
 
   g_return_val_if_fail (WP_IS_SPA_DEVICE (self), -EINVAL);
@@ -1119,10 +1119,9 @@ wp_spa_device_set_param (WpSpaDevice * self,
     return -EINVAL;
   id_val = wp_spa_id_value_number (param_id);
 
-  p = wp_spa_pod_get_spa_pod (param);
-
   wp_proxy_lock (WP_PROXY (self));
-  res = spa_device_set_param (self->device, id_val, flags, p);
+  res = spa_device_set_param (self->device, id_val, flags,
+      wp_spa_pod_get_spa_pod (p));
   wp_proxy_unlock (WP_PROXY (self));
 
   return res;
