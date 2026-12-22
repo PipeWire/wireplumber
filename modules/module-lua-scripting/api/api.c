@@ -2594,6 +2594,8 @@ client_update_permissions (lua_State *L)
 
   luaL_checktype (L, 2, LUA_TTABLE);
 
+  arr = g_array_new (FALSE, FALSE, sizeof (struct pw_permission));
+
   lua_pushnil(L);
   while (lua_next (L, -2)) {
     struct pw_permission perm = {0};
@@ -2615,9 +2617,6 @@ client_update_permissions (lua_State *L)
         !client_parse_permissions (lua_tostring (L, -1), &perm.permissions))
       luaL_error (L, "invalid permission string: '%s'",
           luaL_tolstring (L, -1, NULL));
-
-    if (!arr)
-      arr = g_array_new (FALSE, FALSE, sizeof (struct pw_permission));
 
     g_array_append_val (arr, perm);
     lua_pop (L, 1);
