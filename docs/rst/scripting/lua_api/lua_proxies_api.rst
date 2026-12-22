@@ -250,6 +250,34 @@ constants and the ``PermissionManager`` object that these methods work with.
       error occurred
    :rtype: integer
 
+.. function:: Client.update_properties(self, properties)
+
+   Binds :c:func:`wp_client_update_properties`
+
+   Updates the properties of the client. Properties that are not in the table
+   are left unchanged.
+
+   :param self: the proxy
+   :param table properties: the properties to update; a ``Properties`` object is
+      also accepted
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
+
+.. function:: Client.send_error(self, id, res, message)
+
+   Binds :c:func:`wp_client_send_error`
+
+   Sends an error to the client.
+
+   :param self: the proxy
+   :param integer id: the bound ID of the object to report the error on
+   :param integer res: a negative errno style error code
+   :param string message: the error message
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
+
 .. function:: Client.attach_permission_manager(self, pm)
 
    Binds :c:func:`wp_client_attach_permission_manager`
