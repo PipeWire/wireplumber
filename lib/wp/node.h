@@ -54,7 +54,7 @@ WP_API
 guint wp_node_get_n_output_ports (WpNode * self, guint * max);
 
 WP_API
-void wp_node_send_command (WpNode * self, const gchar *command);
+gint wp_node_send_command (WpNode * self, const gchar *command);
 
 /*!
  * \brief The WpImplNode GType

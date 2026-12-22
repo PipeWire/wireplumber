@@ -17,6 +17,7 @@
 
 #include <errno.h>
 #include <pipewire/impl.h>
+#include <spa/utils/result.h>
 
 WP_DEFINE_LOCAL_LOG_TOPIC ("wp-node")
 
@@ -397,24 +398,33 @@ wp_node_get_n_output_ports (WpNode * self, guint * max)
  * Valid commands are the short string reprepsentations of
  * `enum spa_node_command`. For example, "Suspend" or "Flush" are valid commands
  *
+ * If the server refuses the request (ex. no write permission on the node),
+ * WpProxy's "error" signal is emitted with the sequence number that this method
+ * returned. A failure of the node to execute the command is not reported.
+ *
  * \ingroup wpnode
  * \param self the node
  * \param command the command
+ * \returns the sequence number of the request (>= 0), or a negative errno
  */
-void
+gint
 wp_node_send_command (WpNode * self, const gchar * command)
 {
   WpSpaIdValue command_value = wp_spa_id_value_from_short_name (
       "Spa:Pod:Object:Command:Node", command);
+  gint res;
 
-  g_return_if_fail (WP_IS_NODE (self));
-  g_return_if_fail (command_value != NULL);
-  g_return_if_fail (wp_object_test_active_features (WP_OBJECT (self),
-      WP_PROXY_FEATURE_BOUND));
+  g_return_val_if_fail (WP_IS_NODE (self), -EINVAL);
+  g_return_val_if_fail (command_value != NULL, -EINVAL);
+  g_return_val_if_fail (wp_object_test_active_features (WP_OBJECT (self),
+      WP_PROXY_FEATURE_BOUND), -EINVAL);
 
   struct spa_command cmd =
       SPA_NODE_COMMAND_INIT(wp_spa_id_value_number (command_value));
-  pw_node_send_command ((struct pw_node*)wp_proxy_get_pw_proxy (WP_PROXY (self)), &cmd);
+  res = pw_node_send_command ((struct pw_node*)wp_proxy_get_pw_proxy (WP_PROXY (self)), &cmd);
+
+  /* report the untagged sequence number, like the "error" signal does */
+  return SPA_RESULT_IS_ASYNC (res) ? SPA_RESULT_ASYNC_SEQ (res) : res;
 }
 
 /*! \defgroup wpimplnode WpImplNode */

@@ -183,6 +183,9 @@ Lua objects that bind a :ref:`WpNode <node_api>` contain the following methods:
 
    :param self: the proxy
    :param string command: the command to send to the node (ex "Suspend")
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 PipeWire Port
 .............

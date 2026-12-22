@@ -1542,8 +1542,8 @@ node_send_command (lua_State *L)
 {
   WpNode *node = wplua_checkobject (L, 1, WP_TYPE_NODE);
   const char *command = luaL_checkstring (L, 2);
-  wp_node_send_command (node, command);
-  return 0;
+  lua_pushinteger (L, wp_node_send_command (node, command));
+  return 1;
 }
 
 static const luaL_Reg node_methods[] = {
