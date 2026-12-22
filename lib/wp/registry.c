@@ -112,6 +112,24 @@ struct _WpRegistry
 };
 
 static void
+wp_global_clear (WpGlobal * self)
+{
+  g_clear_pointer (&self->properties, wp_properties_unref);
+}
+
+static WpGlobal *
+wp_global_ref (WpGlobal * self)
+{
+  return g_rc_box_acquire (self);
+}
+
+void
+wp_global_unref (WpGlobal * self)
+{
+  g_rc_box_release_full (self, (GDestroyNotify) wp_global_clear);
+}
+
+static void
 object_manager_destroyed (gpointer data, GObject * om)
 {
   WpRegistry *self = data;

@@ -73,24 +73,7 @@ struct _WpGlobal
 #define WP_TYPE_GLOBAL (wp_global_get_type ())
 GType wp_global_get_type (void);
 
-static inline void
-wp_global_clear (WpGlobal * self)
-{
-  g_clear_pointer (&self->properties, wp_properties_unref);
-}
-
-static inline WpGlobal *
-wp_global_ref (WpGlobal * self)
-{
-  return g_rc_box_acquire (self);
-}
-
-static inline void
-wp_global_unref (WpGlobal * self)
-{
-  g_rc_box_release_full (self, (GDestroyNotify) wp_global_clear);
-}
-
+void wp_global_unref (WpGlobal * self);
 void wp_global_rm_flag (WpGlobal *global, guint rm_flag);
 struct pw_proxy * wp_global_bind (WpGlobal * global);
 
