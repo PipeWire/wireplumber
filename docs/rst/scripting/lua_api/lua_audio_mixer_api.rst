@@ -11,8 +11,12 @@ used.
 
 This binds the :ref:`WpAudioMixer <audio_mixer_api>` C API. All the functions
 are static; the underlying ``WpAudioMixer`` object is looked up automatically.
-The getters return nil, and the setters return false, if the ``audio-mixer``
+The getters return nil, and the setters return a negative errno, if the ``audio-mixer``
 component is not loaded or the stream does not have the control.
+
+If the PipeWire server rejects a request, the "error" signal is emitted with the
+sequence number that the setter returned, on the device if the controls of a
+route are used, or on the node of the stream otherwise.
 
 All the functions take an ``AudioStream``; passing any other stream raises an
 error. Channels are referred to by their index, starting from 0, in the order
@@ -57,8 +61,9 @@ Volume and mute
 
    :param stream: the audio stream
    :param number volume: the volume
-   :returns: whether the volume was set
-   :rtype: boolean
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 .. function:: AudioMixer.get_mute(stream)
 
@@ -74,8 +79,9 @@ Volume and mute
 
    :param stream: the audio stream
    :param boolean mute: whether to mute the stream
-   :returns: whether the mute state was set
-   :rtype: boolean
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 .. function:: AudioMixer.get_monitor_volume(stream)
 
@@ -93,8 +99,9 @@ Volume and mute
 
    :param stream: the audio stream
    :param number volume: the monitor volume
-   :returns: whether the monitor volume was set
-   :rtype: boolean
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 .. function:: AudioMixer.get_monitor_mute(stream)
 
@@ -110,8 +117,9 @@ Volume and mute
 
    :param stream: the audio stream
    :param boolean mute: whether to mute the monitor
-   :returns: whether the monitor mute state was set
-   :rtype: boolean
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 Channels
 --------
@@ -149,8 +157,9 @@ Channels
    :param stream: the audio stream
    :param integer channel: the index of the channel
    :param number volume: the volume
-   :returns: whether the volume was set
-   :rtype: boolean
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer
 
 .. function:: AudioMixer.get_channel_monitor_volume(stream, channel)
 
@@ -168,5 +177,6 @@ Channels
    :param stream: the audio stream
    :param integer channel: the index of the channel
    :param number volume: the monitor volume
-   :returns: whether the monitor volume was set
-   :rtype: boolean
+   :returns: the sequence number of the request, or a negative errno if an
+      error occurred
+   :rtype: integer

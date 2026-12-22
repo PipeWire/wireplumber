@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include <errno.h>
 #include <libintl.h>
 #include <glib/gstdio.h>
 #include <wp/wp.h>
@@ -2310,15 +2311,15 @@ static const luaL_Reg default_streams_methods[] = {
 
 typedef gboolean (*AudioMixerGetDoubleFunc) (WpAudioMixer *, WpAudioStream *,
     gdouble *);
-typedef gboolean (*AudioMixerSetDoubleFunc) (WpAudioMixer *, WpAudioStream *,
+typedef gint (*AudioMixerSetDoubleFunc) (WpAudioMixer *, WpAudioStream *,
     gdouble);
 typedef gboolean (*AudioMixerGetBooleanFunc) (WpAudioMixer *, WpAudioStream *,
     gboolean *);
-typedef gboolean (*AudioMixerSetBooleanFunc) (WpAudioMixer *, WpAudioStream *,
+typedef gint (*AudioMixerSetBooleanFunc) (WpAudioMixer *, WpAudioStream *,
     gboolean);
 typedef gboolean (*AudioMixerGetChannelFunc) (WpAudioMixer *, WpAudioStream *,
     guint, gdouble *);
-typedef gboolean (*AudioMixerSetChannelFunc) (WpAudioMixer *, WpAudioStream *,
+typedef gint (*AudioMixerSetChannelFunc) (WpAudioMixer *, WpAudioStream *,
     guint, gdouble);
 
 static int
@@ -2344,7 +2345,7 @@ audio_mixer_set_double (lua_State *L, AudioMixerSetDoubleFunc func)
   g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
       wp_plugin_find (get_wp_core (L), "audio-mixer"));
 
-  lua_pushboolean (L, mixer && func (mixer, stream, val));
+  lua_pushinteger (L, mixer ? func (mixer, stream, val) : -ENOENT);
   return 1;
 }
 
@@ -2375,7 +2376,7 @@ audio_mixer_set_boolean (lua_State *L, AudioMixerSetBooleanFunc func)
   mixer = WP_AUDIO_MIXER (wp_plugin_find (get_wp_core (L),
       "audio-mixer"));
 
-  lua_pushboolean (L, mixer && func (mixer, stream, val));
+  lua_pushinteger (L, mixer ? func (mixer, stream, val) : -ENOENT);
   return 1;
 }
 
@@ -2404,7 +2405,7 @@ audio_mixer_set_channel (lua_State *L, AudioMixerSetChannelFunc func)
   g_autoptr (WpAudioMixer) mixer = WP_AUDIO_MIXER (
       wp_plugin_find (get_wp_core (L), "audio-mixer"));
 
-  lua_pushboolean (L, mixer && func (mixer, stream, channel, val));
+  lua_pushinteger (L, mixer ? func (mixer, stream, channel, val) : -ENOENT);
   return 1;
 }
 

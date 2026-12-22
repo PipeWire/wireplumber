@@ -497,7 +497,7 @@ get_stream_info (WpAudioMixer * self, WpAudioStream * stream)
 }
 
 /* Sets one prop on the active route of the device, or on the stream */
-static gboolean
+static gint
 set_prop (WpAudioMixer * self, WpAudioStream * stream, struct stream_info *info,
     const gchar * name, WpSpaPod * value)
 {
@@ -509,12 +509,12 @@ set_prop (WpAudioMixer * self, WpAudioStream * stream, struct stream_info *info,
     const gchar *names[] = { name };
     WpSpaPod *values[] = { v };
     return wp_stream_set_props_param_array (WP_STREAM (stream), 1, names,
-        values) >= 0;
+        values);
   }
 
   device = wp_object_manager_lookup (self->om, WP_TYPE_DEVICE,
       WP_CONSTRAINT_TYPE_G_PROPERTY, "bound-id", "=u", info->device_id, NULL);
-  g_return_val_if_fail (device != NULL, FALSE);
+  g_return_val_if_fail (device != NULL, -ENOENT);
 
   props = wp_spa_pod_new_object ("Spa:Pod:Object:Param:Props", "Props",
       name, "P", v, NULL);
@@ -526,7 +526,7 @@ set_prop (WpAudioMixer * self, WpAudioStream * stream, struct stream_info *info,
           "device", "i", info->route_device,
           "props", "P", props,
           "save", "b", true,
-          NULL)) >= 0;
+          NULL));
 }
 
 /*!
@@ -597,21 +597,22 @@ wp_audio_mixer_get_volume (WpAudioMixer *self, WpAudioStream *stream,
  * \param self the audio mixer
  * \param stream the audio stream
  * \param volume the volume
- * \returns TRUE if the volume was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno;
+ *    -ENOTSUP if the stream does not have the control
  */
-gboolean
+gint
 wp_audio_mixer_set_volume (WpAudioMixer *self, WpAudioStream *stream,
     gdouble volume)
 {
   struct stream_info *info;
   struct volume v;
 
-  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), FALSE);
-  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), FALSE);
+  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), -EINVAL);
+  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), -EINVAL);
 
   info = get_stream_info (self, stream);
   if (!info || info->volume.channels == 0)
-    return FALSE;
+    return -ENOTSUP;
 
   v = info->volume;
   for (guint i = 0; i < v.channels; i++)
@@ -654,20 +655,21 @@ wp_audio_mixer_get_mute (WpAudioMixer *self, WpAudioStream *stream,
  * \param self the audio mixer
  * \param stream the audio stream
  * \param mute the mute state
- * \returns TRUE if the mute state was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno;
+ *    -ENOTSUP if the stream does not have the control
  */
-gboolean
+gint
 wp_audio_mixer_set_mute (WpAudioMixer *self, WpAudioStream *stream,
     gboolean mute)
 {
   struct stream_info *info;
 
-  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), FALSE);
-  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), FALSE);
+  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), -EINVAL);
+  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), -EINVAL);
 
   info = get_stream_info (self, stream);
   if (!info)
-    return FALSE;
+    return -ENOTSUP;
 
   return set_prop (self, stream, info, "mute", wp_spa_pod_new_boolean (mute));
 }
@@ -709,21 +711,22 @@ wp_audio_mixer_get_monitor_volume (WpAudioMixer *self, WpAudioStream *stream,
  * \param self the audio mixer
  * \param stream the audio stream
  * \param volume the monitor volume
- * \returns TRUE if the monitor volume was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno;
+ *    -ENOTSUP if the stream does not have the control
  */
-gboolean
+gint
 wp_audio_mixer_set_monitor_volume (WpAudioMixer *self, WpAudioStream *stream,
     gdouble volume)
 {
   struct stream_info *info;
   struct volume v;
 
-  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), FALSE);
-  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), FALSE);
+  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), -EINVAL);
+  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), -EINVAL);
 
   info = get_stream_info (self, stream);
   if (!info || info->monitorVolume.channels == 0)
-    return FALSE;
+    return -ENOTSUP;
 
   v = info->monitorVolume;
   for (guint i = 0; i < v.channels; i++)
@@ -766,20 +769,21 @@ wp_audio_mixer_get_monitor_mute (WpAudioMixer *self, WpAudioStream *stream,
  * \param self the audio mixer
  * \param stream the audio stream
  * \param mute the monitor mute state
- * \returns TRUE if the monitor mute state was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno;
+ *    -ENOTSUP if the stream does not have the control
  */
-gboolean
+gint
 wp_audio_mixer_set_monitor_mute (WpAudioMixer *self, WpAudioStream *stream,
     gboolean mute)
 {
   struct stream_info *info;
 
-  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), FALSE);
-  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), FALSE);
+  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), -EINVAL);
+  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), -EINVAL);
 
   info = get_stream_info (self, stream);
   if (!info)
-    return FALSE;
+    return -ENOTSUP;
 
   return set_prop (self, stream, info, "monitorMute",
       wp_spa_pod_new_boolean (mute));
@@ -871,21 +875,22 @@ wp_audio_mixer_get_channel_volume (WpAudioMixer *self, WpAudioStream *stream,
  * \param stream the audio stream
  * \param channel the index of the channel
  * \param volume the volume
- * \returns TRUE if the volume was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno;
+ *    -ENOTSUP if the stream does not have the control
  */
-gboolean
+gint
 wp_audio_mixer_set_channel_volume (WpAudioMixer *self, WpAudioStream *stream,
     guint channel, gdouble volume)
 {
   struct stream_info *info;
   struct volume v;
 
-  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), FALSE);
-  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), FALSE);
+  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), -EINVAL);
+  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), -EINVAL);
 
   info = get_stream_info (self, stream);
   if (!info || channel >= info->volume.channels)
-    return FALSE;
+    return -ENOTSUP;
 
   v = info->volume;
   v.values[channel] = volume_to_linear (volume, self->scale);
@@ -930,21 +935,22 @@ wp_audio_mixer_get_channel_monitor_volume (WpAudioMixer *self,
  * \param stream the audio stream
  * \param channel the index of the channel
  * \param volume the monitor volume
- * \returns TRUE if the monitor volume was set, FALSE otherwise
+ * \returns the sequence number of the request (>= 0), or a negative errno;
+ *    -ENOTSUP if the stream does not have the control
  */
-gboolean
+gint
 wp_audio_mixer_set_channel_monitor_volume (WpAudioMixer *self,
     WpAudioStream *stream, guint channel, gdouble volume)
 {
   struct stream_info *info;
   struct volume v;
 
-  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), FALSE);
-  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), FALSE);
+  g_return_val_if_fail (WP_IS_AUDIO_MIXER (self), -EINVAL);
+  g_return_val_if_fail (WP_IS_AUDIO_STREAM (stream), -EINVAL);
 
   info = get_stream_info (self, stream);
   if (!info || channel >= info->monitorVolume.channels)
-    return FALSE;
+    return -ENOTSUP;
 
   v = info->monitorVolume;
   v.values[channel] = volume_to_linear (volume, self->scale);

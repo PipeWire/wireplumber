@@ -47,7 +47,7 @@ gboolean wp_audio_mixer_get_volume (WpAudioMixer *self, WpAudioStream *stream,
     gdouble *volume);
 
 WP_API
-gboolean wp_audio_mixer_set_volume (WpAudioMixer *self, WpAudioStream *stream,
+gint wp_audio_mixer_set_volume (WpAudioMixer *self, WpAudioStream *stream,
     gdouble volume);
 
 WP_API
@@ -55,7 +55,7 @@ gboolean wp_audio_mixer_get_mute (WpAudioMixer *self, WpAudioStream *stream,
     gboolean *mute);
 
 WP_API
-gboolean wp_audio_mixer_set_mute (WpAudioMixer *self, WpAudioStream *stream,
+gint wp_audio_mixer_set_mute (WpAudioMixer *self, WpAudioStream *stream,
     gboolean mute);
 
 WP_API
@@ -63,7 +63,7 @@ gboolean wp_audio_mixer_get_monitor_volume (WpAudioMixer *self,
     WpAudioStream *stream, gdouble *volume);
 
 WP_API
-gboolean wp_audio_mixer_set_monitor_volume (WpAudioMixer *self,
+gint wp_audio_mixer_set_monitor_volume (WpAudioMixer *self,
     WpAudioStream *stream, gdouble volume);
 
 WP_API
@@ -71,7 +71,7 @@ gboolean wp_audio_mixer_get_monitor_mute (WpAudioMixer *self,
     WpAudioStream *stream, gboolean *mute);
 
 WP_API
-gboolean wp_audio_mixer_set_monitor_mute (WpAudioMixer *self,
+gint wp_audio_mixer_set_monitor_mute (WpAudioMixer *self,
     WpAudioStream *stream, gboolean mute);
 
 WP_API
@@ -86,7 +86,7 @@ gboolean wp_audio_mixer_get_channel_volume (WpAudioMixer *self,
     WpAudioStream *stream, guint channel, gdouble *volume);
 
 WP_API
-gboolean wp_audio_mixer_set_channel_volume (WpAudioMixer *self,
+gint wp_audio_mixer_set_channel_volume (WpAudioMixer *self,
     WpAudioStream *stream, guint channel, gdouble volume);
 
 WP_API
@@ -94,7 +94,7 @@ gboolean wp_audio_mixer_get_channel_monitor_volume (WpAudioMixer *self,
     WpAudioStream *stream, guint channel, gdouble *volume);
 
 WP_API
-gboolean wp_audio_mixer_set_channel_monitor_volume (WpAudioMixer *self,
+gint wp_audio_mixer_set_channel_monitor_volume (WpAudioMixer *self,
     WpAudioStream *stream, guint channel, gdouble volume);
 
 G_END_DECLS

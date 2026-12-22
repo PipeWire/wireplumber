@@ -1687,8 +1687,8 @@ do_set_volume (WpCtl * self, WpStream *stream)
   if (new_volume > limit)
     new_volume = limit;
 
-  if (!wp_audio_mixer_set_volume (mixer, WP_AUDIO_STREAM (stream),
-          new_volume)) {
+  if (wp_audio_mixer_set_volume (mixer, WP_AUDIO_STREAM (stream),
+          new_volume) < 0) {
     print_stream_unsupported (stream, "volume");
     return FALSE;
   }
