@@ -450,8 +450,10 @@ test_impl_module_load_aborted (TestFixture * f, gconstpointer data)
   g_assert_false (wp_object_test_active_features (WP_OBJECT (module),
       WP_IMPL_MODULE_FEATURE_LOADED));
 
-  /* the load still completes on the loop thread */
-  g_assert_cmpuint (client_loopback_modules (f), ==, 1);
+  /* the load still completes on the loop thread; wait for it, because the lookup
+     can run before it */
+  while (client_loopback_modules (f) == 0)
+    g_thread_yield ();
 
   /* and the module is unloaded once the result is back on this thread */
   while (client_loopback_modules (f) > 0)
