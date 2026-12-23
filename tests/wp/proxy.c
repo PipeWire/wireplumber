@@ -435,6 +435,47 @@ test_enum_params_error (TestFixture *f, gconstpointer data)
   g_main_loop_run (f->base.loop);
 }
 
+static void
+test_enum_params_error_activating (TestFixture *f, gconstpointer data)
+{
+  g_autoptr (WpNode) node = NULL;
+
+  /* load audiotestsrc on the server side */
+  {
+    g_autoptr (WpTestServerLocker) lock =
+        wp_test_server_locker_new (&f->base.server);
+
+    g_assert_cmpint (pw_context_add_spa_lib (f->base.server.context,
+            "audiotestsrc", "audiotestsrc/libspa-audiotestsrc"), ==, 0);
+    if (!test_is_spa_lib_installed (&f->base, "audiotestsrc")) {
+      g_test_skip ("The pipewire audiotestsrc factory was not found");
+      return;
+    }
+    g_assert_nonnull (pw_context_load_module (f->base.server.context,
+            "libpipewire-module-adapter", NULL, NULL));
+  }
+
+  node = wp_node_new_from_factory (f->base.core,
+      "adapter",
+      wp_properties_new (
+          "factory.name", "audiotestsrc",
+          "node.name", "audiotestsrc",
+          NULL));
+  g_assert_nonnull (node);
+
+  test_object_activate (&f->base, WP_OBJECT (node),
+      WP_PIPEWIRE_OBJECT_FEATURES_MINIMAL);
+
+  /* the error is received while the node is caching its params, and it must not
+     abort the activation */
+  wp_pipewire_object_enum_params (WP_PIPEWIRE_OBJECT (node), "EnumRoute", NULL,
+      NULL, NULL, NULL);
+  test_object_activate (&f->base, WP_OBJECT (node),
+      WP_PIPEWIRE_OBJECT_FEATURE_PARAM_PROPS);
+  g_assert_true (wp_object_test_active_features (WP_OBJECT (node),
+          WP_PIPEWIRE_OBJECT_FEATURE_PARAM_PROPS));
+}
+
 typedef struct {
   WpBaseTestFixture *f;
   gint seq;
@@ -804,6 +845,8 @@ main (gint argc, gchar *argv[])
       test_proxy_setup, test_link_destroyed_unref, test_proxy_teardown);
   g_test_add ("/wp/proxy/enum_params_error", TestFixture, NULL,
       test_proxy_setup, test_enum_params_error, test_proxy_teardown);
+  g_test_add ("/wp/proxy/enum_params_error_activating", TestFixture, NULL,
+      test_proxy_setup, test_enum_params_error_activating, test_proxy_teardown);
   g_test_add ("/wp/proxy/set_param_error", TestFixture, NULL,
       test_proxy_setup, test_set_param_error, test_proxy_teardown);
   g_test_add ("/wp/proxy/registry_node_removed_unbound", TestFixture, NULL,

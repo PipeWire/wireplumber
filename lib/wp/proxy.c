@@ -189,21 +189,22 @@ static void
 on_proxy_error (WpProxy * self, gint seq, gint res, const gchar * message)
 {
   WpProxyPrivate *priv = wp_proxy_get_instance_private (self);
-  /* the activation callback, run by the abort below, can drop the last
-     reference to the proxy */
-  g_autoptr (WpProxy) ref = g_object_ref (self);
+  g_autoptr (WpProxy) ref = NULL;
 
-  /* abort first, so the activation fails with this message and not with the
-     one from the proxy destruction below */
-  wp_object_abort_activation_new_error (WP_OBJECT (self), G_IO_ERROR,
-      g_io_error_from_errno (-res), "%s", message);
+  /* abort the activation and destroy the proxy if it could not be bound */
+  if (!wp_object_test_active_features (WP_OBJECT (self),
+          WP_PROXY_FEATURE_BOUND)) {
+    /* the activation callback, run by the abort below, can drop the last
+       reference to the proxy */
+    ref = g_object_ref (self);
+    wp_object_abort_activation_new_error (WP_OBJECT (self), G_IO_ERROR,
+        g_io_error_from_errno (-res), "%s", message);
 
-  /* we destroy the proxy on error if feature bound is still not enabled */
-  wp_proxy_lock (self);
-  if (priv->pw_proxy &&
-      !(wp_object_test_active_features (WP_OBJECT (self), WP_PROXY_FEATURE_BOUND)))
-    pw_proxy_destroy (priv->pw_proxy);
-  wp_proxy_unlock (self);
+    wp_proxy_lock (self);
+    if (priv->pw_proxy)
+      pw_proxy_destroy (priv->pw_proxy);
+    wp_proxy_unlock (self);
+  }
 
   g_signal_emit (self, signals[SIGNAL_ERROR], 0, seq, res, message);
 }
