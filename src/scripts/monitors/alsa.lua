@@ -377,6 +377,15 @@ end
 function createNode(parent, id, obj_type, factory, properties)
   local dev_props = parent.properties
   local parent_id = tonumber(dev_props["spa.object.id"])
+
+  -- The device may have been removed before its queued create-object event is
+  -- dispatched; ignore the late event instead of indexing a cleared table.
+  if id_name_table[parent_id] == nil then
+    log:info ("Ignoring ALSA node " .. tostring(properties["node.name"]) ..
+        " for removed device " .. tostring(parent_id))
+    return
+  end
+
   local pending_key = parent_id .. ":" .. id
 
     -- remove a node that is still being created because we are replacing it
@@ -610,18 +619,19 @@ end
 function removeNode(parent, id)
   local parent_id = tonumber(parent.properties["spa.object.id"])
   local ids = {id, SPLIT_PCM_PARENT_OFFSET + id, SPLIT_PCM_OFFSET + id}
+  local node_names = id_name_table[parent_id]
 
   pending_nodes_table[parent_id .. ":" .. id] = nil
 
   for _, j in pairs(ids) do
-    local node_name = id_name_table[parent_id][j]
+    local node_name = node_names and node_names[j]
 
     parent:store_managed_object(j, nil)
 
     if node_name ~= nil then
       log:info ("Removing node " .. node_name)
       node_names_table[node_name] = nil
-      id_name_table[parent_id][j] = nil
+      node_names[j] = nil
     end
   end
 end
