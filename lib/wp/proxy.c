@@ -423,7 +423,9 @@ wp_proxy_set_property (GObject * object, guint property_id,
 static void
 wp_proxy_deactivate (WpObject * object, WpObjectFeatures features)
 {
-  if (features & WP_PROXY_FEATURE_BOUND) {
+  /* if not bound yet, the activation that created the pw_proxy was aborted */
+  if ((features & WP_PROXY_FEATURE_BOUND) ||
+      !wp_object_test_active_features (object, WP_PROXY_FEATURE_BOUND)) {
     WpProxy *self = WP_PROXY (object);
     WpProxyPrivate *priv = wp_proxy_get_instance_private (self);
 

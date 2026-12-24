@@ -727,6 +727,54 @@ test_registry_node_bind_again (TestFixture *f, gconstpointer data)
 }
 
 static void
+deactivate_while_activating (TestFixture *f, WpNode *node)
+{
+  g_autoptr (GAsyncResult) res = NULL;
+  g_autoptr (GError) error = NULL;
+
+  wp_object_activate (WP_OBJECT (node), WP_PROXY_FEATURE_BOUND, NULL,
+      (GAsyncReadyCallback) test_object_activate_done, &res);
+  while (!wp_proxy_get_pw_proxy (WP_PROXY (node)))
+    g_main_context_iteration (f->base.context, TRUE);
+  g_assert_null (res);
+
+  wp_object_deactivate (WP_OBJECT (node), WP_OBJECT_FEATURES_ALL);
+  g_assert_false (wp_object_activate_finish (WP_OBJECT (node), res, &error));
+  g_assert_error (error, WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED);
+  g_assert_null (wp_proxy_get_pw_proxy (WP_PROXY (node)));
+
+  /* the node can still be activated */
+  test_object_activate (&f->base, WP_OBJECT (node), WP_PROXY_FEATURE_BOUND);
+}
+
+static void
+test_deactivate_while_activating (TestFixture *f, gconstpointer data)
+{
+  g_autoptr (WpNode) client_node = NULL;
+  g_autoptr (WpNode) node = NULL;
+
+  if (!load_audiotestsrc_adapter (f))
+    return;
+
+  /* a node of the registry */
+  client_node = create_client_node (f);
+  install_node_om (f, f->om);
+  node = wp_object_manager_lookup (f->om, WP_TYPE_NODE, NULL);
+  g_assert_nonnull (node);
+  deactivate_while_activating (f, node);
+
+  /* a node created from a factory */
+  g_clear_object (&node);
+  node = wp_node_new_from_factory (f->base.core, "adapter",
+      wp_properties_new (
+          "factory.name", "audiotestsrc",
+          "node.name", "deactivated",
+          NULL));
+  g_assert_nonnull (node);
+  deactivate_while_activating (f, node);
+}
+
+static void
 test_registry_node_removed (TestFixture *f, gconstpointer data)
 {
   g_autoptr (WpNode) client_node = NULL;
@@ -854,6 +902,9 @@ main (gint argc, gchar *argv[])
       test_proxy_teardown);
   g_test_add ("/wp/proxy/registry_node_bind_again", TestFixture, NULL,
       test_proxy_setup_client_core, test_registry_node_bind_again,
+      test_proxy_teardown);
+  g_test_add ("/wp/proxy/deactivate_while_activating", TestFixture, NULL,
+      test_proxy_setup_client_core, test_deactivate_while_activating,
       test_proxy_teardown);
   g_test_add ("/wp/proxy/registry_node_removed", TestFixture, NULL,
       test_proxy_setup_client_core, test_registry_node_removed,
