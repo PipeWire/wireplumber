@@ -904,6 +904,8 @@ wp_settings_changed_callback (WpSettings *s, const gchar *key,
   g_assert_cmpstr (key, ==, self->triggered_setting);
   g_assert_nonnull (value);
 
+  /* each change is notified once */
+  g_assert_false (self->triggered_callback);
   self->triggered_callback = TRUE;
 
   spec = wp_settings_get_spec (s, key);

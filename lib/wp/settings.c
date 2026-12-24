@@ -632,8 +632,10 @@ check_metadata (WpObjectManager * om, WpTransition * transition)
   g_autoptr (WpMetadata) metadata_schema = NULL;
   g_autoptr (WpMetadata) metadata_persistent = NULL;
 
-  /* the activation may have finished meanwhile */
-  if (wp_transition_get_completed (transition))
+  /* the activation may have finished meanwhile, or be about to finish */
+  if (wp_transition_get_completed (transition) ||
+      wp_object_test_active_features (WP_OBJECT (self),
+          WP_PLUGIN_FEATURE_ENABLED))
     return;
 
   metadata = lookup_metadata (om, self->metadata_name);
