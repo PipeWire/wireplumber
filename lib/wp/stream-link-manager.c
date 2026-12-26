@@ -238,6 +238,20 @@ evaluate_stream_link_on_link_added (WpStreamLinkManager *self, WpLink *link)
             (GCallback) on_stream_link_activated, G_OBJECT (self)));
 }
 
+static gboolean
+stream_has_link (WpStream *stream, WpLink *link)
+{
+  guint32 out_port_id = SPA_ID_INVALID, in_port_id = SPA_ID_INVALID;
+
+  wp_link_get_linked_object_ids (link, NULL, &out_port_id, NULL, &in_port_id);
+  if (out_port_id == SPA_ID_INVALID || in_port_id == SPA_ID_INVALID)
+    return FALSE;
+
+  return wp_stream_has_port (stream, in_port_id) ||
+      wp_stream_has_port (stream, out_port_id) ||
+      wp_stream_has_monitor_port (stream, out_port_id);
+}
+
 static void
 on_object_added (WpObjectManager *om, WpObject *object, gpointer d)
 {
@@ -250,8 +264,11 @@ on_object_added (WpObjectManager *om, WpObject *object, gpointer d)
         om, WP_TYPE_LINK, NULL);
     g_auto (GValue) val = G_VALUE_INIT;
 
-    for (; wp_iterator_next (it, &val); g_value_unset (&val))
-      evaluate_stream_link_on_link_added (self, g_value_get_object (&val));
+    for (; wp_iterator_next (it, &val); g_value_unset (&val)) {
+      WpLink *link = g_value_get_object (&val);
+      if (stream_has_link (WP_STREAM (object), link))
+        evaluate_stream_link_on_link_added (self, link);
+    }
   } else if (WP_IS_LINK (object)) {
     evaluate_stream_link_on_link_added (self, WP_LINK (object));
   }
