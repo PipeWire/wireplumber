@@ -385,6 +385,51 @@ test_wplua_closure ()
 }
 
 static void
+test_wplua_closure_garbage ()
+{
+  g_autoptr (GError) error = NULL;
+  g_autoptr (GMainContext) context = g_main_context_new ();
+  g_autoptr (WpCore) core = wp_core_new (context, NULL, NULL);
+  g_autoptr (WpLuaState) lua_state = wplua_state_new ();
+  lua_State *L = wplua_state_get (lua_state);
+  GObject *obj = g_object_new (TEST_TYPE_OBJECT, NULL);
+  GClosure *closure;
+
+  wplua_set_context (L, WP_CONTEXT (wp_core_get_main_context (core)));
+
+  const gchar code[] = "function f() o = nil end\n";
+  test_load_and_call (L, code, sizeof (code) - 1, 0, 0, &error);
+  g_assert_no_error (error);
+
+  lua_getglobal (L, "f");
+  closure = wplua_function_to_closure (L, -1);
+  g_closure_ref (closure);
+  g_closure_sink (closure);
+  lua_pop (L, 1);
+
+  /* the first call always collects, to set the threshold */
+  g_closure_invoke (closure, NULL, 0, NULL, NULL);
+
+  g_object_add_weak_pointer (obj, (gpointer *) &obj);
+  wplua_pushobject (L, obj);
+  lua_setglobal (L, "o");
+
+  /* objects are released when idle after running the closure */
+  g_closure_invoke (closure, NULL, 0, NULL, NULL);
+  g_assert_nonnull (obj);
+  while (g_main_context_iteration (context, FALSE));
+  g_assert_null (obj);
+
+  /* closing the state cancels the pending collection */
+  g_closure_invoke (closure, NULL, 0, NULL, NULL);
+  g_assert_true (g_main_context_pending (context));
+  g_clear_object (&lua_state);
+  g_assert_false (g_main_context_pending (context));
+
+  g_closure_unref (closure);
+}
+
+static void
 test_wplua_signals ()
 {
   g_autoptr (GError) error = NULL;
@@ -703,6 +748,7 @@ main (gint argc, gchar *argv[])
   g_test_add_func ("/wplua/construct", test_wplua_construct);
   g_test_add_func ("/wplua/properties", test_wplua_properties);
   g_test_add_func ("/wplua/closure", test_wplua_closure);
+  g_test_add_func ("/wplua/closure_garbage", test_wplua_closure_garbage);
   g_test_add_func ("/wplua/signals", test_wplua_signals);
   g_test_add_func ("/wplua/sandbox/script", test_wplua_sandbox_script);
   g_test_add_func ("/wplua/sandbox/config", test_wplua_sandbox_config);

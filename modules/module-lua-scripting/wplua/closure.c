@@ -18,6 +18,9 @@ typedef struct _WpLuaClosureStore WpLuaClosureStore;
 struct _WpLuaClosureStore
 {
   GPtrArray *closures;
+  WpContext *context;
+  GSource *gc_source;
+  int gc_threshold;  /* in KB */
 };
 
 static WpLuaClosureStore *
@@ -25,6 +28,9 @@ _wplua_closure_store_new (void)
 {
   WpLuaClosureStore *self = g_rc_box_new (WpLuaClosureStore);
   self->closures = g_ptr_array_new ();
+  self->context = NULL;
+  self->gc_source = NULL;
+  self->gc_threshold = 0;
   return self;
 }
 
@@ -39,6 +45,10 @@ _wplua_closure_store_finalize (WpLuaClosureStore * self)
     g_closure_unref (c);
   }
   g_ptr_array_unref (self->closures);
+  if (self->gc_source)
+    g_source_destroy (self->gc_source);
+  g_clear_pointer (&self->gc_source, g_source_unref);
+  g_clear_object (&self->context);
 }
 
 static WpLuaClosureStore *
@@ -56,6 +66,44 @@ _wplua_closure_store_unref (WpLuaClosureStore * self)
 G_DEFINE_BOXED_TYPE(WpLuaClosureStore, _wplua_closure_store,
     _wplua_closure_store_ref, _wplua_closure_store_unref)
 
+static WpLuaClosureStore *
+_wplua_get_closure_store (lua_State *L)
+{
+  WpLuaClosureStore *store;
+  lua_pushliteral (L, "wplua_closures");
+  lua_gettable (L, LUA_REGISTRYINDEX);
+  store = wplua_toboxed (L, -1);
+  lua_pop (L, 1);
+  return store;
+}
+
+static void
+_wplua_collect_garbage (lua_State *L, WpLuaClosureStore *store)
+{
+  lua_gc (L, LUA_GCCOLLECT, 0);
+  store->gc_threshold = lua_gc (L, LUA_GCCOUNT, 0) * 2;
+}
+
+static gboolean
+_wplua_idle_collect_garbage (gpointer data)
+{
+  lua_State *L = data;
+  WpLuaClosureStore *store = _wplua_get_closure_store (L);
+
+  g_clear_pointer (&store->gc_source, g_source_unref);
+  _wplua_collect_garbage (L, store);
+  return G_SOURCE_REMOVE;
+}
+
+/* Scripts destroy objects by dropping their references, so always collect the
+   garbage soon after running Lua code, but only once when the loop is idle */
+static void
+_wplua_schedule_garbage_collection (lua_State *L, WpLuaClosureStore *store)
+{
+  if (store->context && !store->gc_source)
+    wp_context_idle_add (store->context, &store->gc_source,
+        _wplua_idle_collect_garbage, L, NULL);
+}
 
 typedef struct _WpLuaClosure WpLuaClosure;
 struct _WpLuaClosure
@@ -106,9 +154,14 @@ _wplua_closure_marshal (GClosure *closure, GValue *return_value,
   }
 
   /* clean up */
-  lua_gc (L, LUA_GCCOLLECT, 0);
-  if (reentrant == 0)
+  WpLuaClosureStore *store = _wplua_get_closure_store (L);
+  _wplua_schedule_garbage_collection (L, store);
+  if (reentrant == 0) {
+    /* limit the garbage that piles up while the loop is busy */
+    if (lua_gc (L, LUA_GCCOUNT, 0) >= store->gc_threshold)
+      _wplua_collect_garbage (L, store);
     lua_gc (L, LUA_GCRESTART, 0);
+  }
 }
 
 static void
@@ -166,11 +219,7 @@ wplua_function_to_closure (lua_State *L, int idx)
      so that we can invalidate the closure when lua_State closes;
      keep a strong ref of the array in the closure so that
      _wplua_closure_finalize() works even after the state is closed */
-  lua_pushliteral (L, "wplua_closures");
-  lua_gettable (L, LUA_REGISTRYINDEX);
-  store = wplua_toboxed (L, -1);
-  lua_pop (L, 1);
-
+  store = _wplua_get_closure_store (L);
   g_ptr_array_add (store->closures, c);
   wlc->closures = g_ptr_array_ref (store->closures);
 
@@ -185,6 +234,15 @@ _wplua_init_closure (lua_State *L)
       _wplua_closure_store_get_type (),
       _wplua_closure_store_new ());
   lua_settable (L, LUA_REGISTRYINDEX);
+}
+
+/* sets the context where the garbage is collected when idle; without it, the
+   garbage is only collected when the memory has doubled */
+void
+wplua_set_context (lua_State *L, WpContext *context)
+{
+  WpLuaClosureStore *store = _wplua_get_closure_store (L);
+  g_set_object (&store->context, context);
 }
 
 /* the owner is the object on whose behalf Lua code runs; closures remember the

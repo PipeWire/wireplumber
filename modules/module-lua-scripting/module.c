@@ -105,6 +105,8 @@ wp_lua_scripting_plugin_enable (WpPlugin * plugin, WpTransition * transition)
   self->lua_state = wplua_state_new ();
   L = wplua_state_get (self->lua_state);
 
+  wplua_set_context (L, WP_CONTEXT (wp_core_get_main_context (core)));
+
   lua_pushliteral (L, "wireplumber_core");
   lua_pushlightuserdata (L, core);
   lua_settable (L, LUA_REGISTRYINDEX);
