@@ -82,11 +82,12 @@ SimpleEventHook {
     local stream = event:get_subject ()
     local target = event:get_data ("target")
 
-    if stream:get_properties () ["node.name"] ~= "stream-node" then
+    -- there is no target if the stream is already linked
+    if stream:get_properties () ["node.name"] ~= "stream-node" or
+        target == nil then
       return
     end
 
-    assert (target ~= nil)
     assert (target.properties ["node.name"] == "default-device-node")
     local stream_link = tu.getStreamLink (stream, target)
     assert (stream_link ~= nil)
