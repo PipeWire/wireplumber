@@ -167,7 +167,7 @@ function rescan_media_classes (source, media_classes, transition)
 
   for media_class in pairs (media_classes) do
     local pmrl = priority_media_role_link [media_class]
-    local pmrl_seen = false
+    local pmrl_active = false
 
     for stream_link in links_om:iterate { type = "StreamLink" } do
       local info = get_link_info (stream_link)
@@ -180,14 +180,15 @@ function rescan_media_classes (source, media_classes, transition)
         stream_link:deactivate (Features.ALL)
       end
 
+      local active = stream_link:get_active_features () ~= 0
+
       if pmrl ~= nil and info.link == pmrl.link then
-        pmrl_seen = true
+        pmrl_active = active
         restore_volume (streams_om, info.device_stream)
         goto continue
       end
 
       local action = get_action (pmrl, info)
-      local active = stream_link:get_active_features () ~= 0
 
       if action == "cork" then
         if active then
@@ -212,7 +213,7 @@ function rescan_media_classes (source, media_classes, transition)
       ::continue::
     end
 
-    if pmrl ~= nil and not pmrl_seen then
+    if pmrl ~= nil and not pmrl_active and not suspend then
       pending_activations = pending_activations + 1
       pmrl.link:activate (Features.ALL, onMediaRoleLinkActivated)
       restore_volume (streams_om, pmrl.device_stream)
