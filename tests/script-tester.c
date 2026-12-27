@@ -416,6 +416,7 @@ static void
 load_component (ScriptRunnerFixture *f, const gchar *name, const gchar *type)
 {
   g_autoptr (WpSpaJson) arguments = NULL;
+  const gchar *provides = NULL;
 
   if (f->disabled_components &&
       g_strv_contains (f->disabled_components, name)) {
@@ -428,7 +429,11 @@ load_component (ScriptRunnerFixture *f, const gchar *name, const gchar *type)
         NULL);
   }
 
-  wp_core_load_component (f->base.core, name, type, arguments, NULL, NULL,
+  /* links are only handled as role-based when this feature is provided */
+  if (g_str_equal (name, "linking/handle-media-role-links.lua"))
+    provides = "hooks.linking.stream-link.handle-media-role";
+
+  wp_core_load_component (f->base.core, name, type, arguments, provides, NULL,
       (GAsyncReadyCallback) on_plugin_loaded, f);
   g_main_loop_run (f->base.loop);
 }
@@ -500,6 +505,7 @@ load_components (ScriptRunnerFixture *f, gconstpointer argv)
     load_component (f, "linking/get-filter-from-target.lua", "script/lua");
     load_component (f, "linking/prepare-stream-link.lua", "script/lua");
     load_component (f, "linking/create-stream-link.lua", "script/lua");
+    load_component (f, "linking/handle-media-role-links.lua", "script/lua");
 
     load_component (f, "stream/configure-ports.lua", "script/lua");
 

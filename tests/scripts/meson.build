@@ -341,7 +341,15 @@ test(
 test(
   'scripts/linking/role-based-policy-disabled',
   script_tester,
-  args: ['script-tests', 'linking/role-based-policy-disabled.lua'],
+  args: ['script-tests', 'linking/role-based-policy-disabled.lua',
+         'linking/handle-media-role-links.lua'],
+  env: common_env,
+)
+
+test(
+  'scripts/linking/role-based-link-activation',
+  script_tester,
+  args: ['script-tests', 'linking/role-based-link-activation.lua'],
   env: common_env,
 )
 
