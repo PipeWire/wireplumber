@@ -24,6 +24,8 @@ gpu_descs_table = nil
 
 -- SPA ids to node names: name = id_name_table[device_id][node_id]
 id_name_table = nil
+-- Keep enumeration properties while device activation is still pending.
+device_properties_table = nil
 -- nodes still being created: node = pending_nodes_table["device_id:node_id"]
 pending_nodes_table = nil
 
@@ -637,20 +639,34 @@ function removeNode(parent, id)
 end
 
 function createDevice(parent, id, factory, properties)
-  id_name_table[id] = {}
+  local node_names = {}
+  id_name_table[id] = node_names
   properties["spa.object.id"] = id
   local device = SpaDevice(factory, properties)
   if device then
-    device:connect("create-object", createNode)
-    device:connect("object-removed", removeNode)
+    device:connect("create-object", function (...)
+      if id_name_table[id] == node_names then
+        createNode(...)
+      end
+    end)
+    device:connect("object-removed", function (...)
+      if id_name_table[id] == node_names then
+        removeNode(...)
+      end
+    end)
     parent:set_managed_pending(id)
     device:activate(Features.ALL, function (d, err)
+      -- Removal or replacement may precede the activation callback.
+      if id_name_table[id] ~= node_names then
+        d:deactivate(Features.ALL)
+        return
+      end
       if err then
         log:warning ("Failed to create ALSA device " ..
             tostring (properties["device.name"]) .. ": " .. tostring(err))
         parent:store_managed_object(id, nil)
       else
-        parent:store_managed_object(id, device)
+        parent:store_managed_object(id, d)
       end
     end)
   else
@@ -790,6 +806,8 @@ function prepareDevice(parent, id, obj_type, factory, properties)
     properties["api.acp.use-eld-channels"] = true
   end
 
+  device_properties_table[id] = properties
+
   -- use device reservation, if available
   if rd_plugin and properties["api.alsa.card"] then
     local rd_name = "Audio" .. properties["api.alsa.card"]
@@ -804,6 +822,9 @@ function prepareDevice(parent, id, obj_type, factory, properties)
     -- unlike pipewire-media-session, this logic here keeps the device
     -- acquired at all times and destroys it if someone else acquires
     rd:connect("notify::state", function (rd, pspec)
+      if device_properties_table[id] ~= properties then
+        return
+      end
       local state = rd["state"]
 
       if state == "acquired" then
@@ -822,7 +843,11 @@ function prepareDevice(parent, id, obj_type, factory, properties)
     end)
 
     rd:connect("release-requested", function (rd)
+        if device_properties_table[id] ~= properties then
+          return
+        end
         log:info("release requested")
+        removeDevice(parent, id)
         parent:store_managed_object(id, nil)
         rd:call("release")
     end)
@@ -849,18 +874,19 @@ function createMonitor ()
   m:connect("object-removed", function (parent, id)
     removeDevice(parent, id)
 
-    local device = parent:get_managed_object(id)
-    if not device then
+    local properties = device_properties_table[id]
+    device_properties_table[id] = nil
+    if not properties then
       return
     end
 
     if rd_plugin then
-      local rd_name = device.properties["api.dbus.ReserveDevice1"]
+      local rd_name = properties["api.dbus.ReserveDevice1"]
       if rd_name then
         rd_plugin:call("destroy-reservation", rd_name)
       end
     end
-    local device_name = device.properties["device.name"]
+    local device_name = properties["device.name"]
     device_names_table[device_name] = nil
     gpu_descs_table[device_name] = nil
     device_recovery_table[device_name] = nil
@@ -871,6 +897,7 @@ function createMonitor ()
   gpu_descs_table = {}
   node_names_table = {}
   id_name_table = {}
+  device_properties_table = {}
   pending_nodes_table = {}
   device_recovery_table = {}
 
