@@ -551,8 +551,18 @@ function createNode(parent, id, obj_type, factory, properties)
 
       local node = createSplitPCMHWNode(dev_props, orig_properties)
       if node ~= nil then
+        local split_pending_key = parent_id .. ":" .. (SPLIT_PCM_PARENT_OFFSET + id)
+        pending_nodes_table[split_pending_key] = node
         parent:set_managed_pending(SPLIT_PCM_PARENT_OFFSET + id)
         node:activate(Features.ALL, function (n, err)
+          -- the node was removed while being created
+          if pending_nodes_table[split_pending_key] ~= node then
+            if not err then
+              n:request_destroy()
+            end
+            return
+          end
+          pending_nodes_table[split_pending_key] = nil
           if err then
             log:warning ("Failed to create ALSA SplitPCM HW node " ..
                 split_hw_node_name .. ": " .. tostring(err))
@@ -615,11 +625,10 @@ function removeNode(parent, id)
   local ids = {id, SPLIT_PCM_PARENT_OFFSET + id, SPLIT_PCM_OFFSET + id}
   local node_names = id_name_table[parent_id]
 
-  pending_nodes_table[parent_id .. ":" .. id] = nil
-
   for _, j in pairs(ids) do
     local node_name = node_names[j]
 
+    pending_nodes_table[parent_id .. ":" .. j] = nil
     parent:store_managed_object(j, nil)
 
     if node_name ~= nil then
