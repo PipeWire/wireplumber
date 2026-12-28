@@ -363,14 +363,6 @@ function createNode(parent, id, obj_type, factory, properties)
   local dev_props = parent.properties
   local parent_id = tonumber(dev_props["spa.object.id"])
 
-  -- The device may have been removed before its queued create-object event is
-  -- dispatched; ignore the late event instead of indexing a cleared table.
-  if id_name_table[parent_id] == nil then
-    log:info ("Ignoring ALSA node " .. tostring(properties["node.name"]) ..
-        " for removed device " .. tostring(parent_id))
-    return
-  end
-
   local pending_key = parent_id .. ":" .. id
 
     -- remove a node that is still being created because we are replacing it
@@ -600,7 +592,7 @@ function removeNode(parent, id)
   pending_nodes_table[parent_id .. ":" .. id] = nil
 
   for _, j in pairs(ids) do
-    local node_name = node_names and node_names[j]
+    local node_name = node_names[j]
 
     parent:store_managed_object(j, nil)
 
@@ -655,6 +647,13 @@ function removeDevice(parent, id)
       node_names_table[node_name] = nil
     end
     id_name_table[id] = nil
+  end
+
+  -- nodes still being created are destroyed when their activation completes
+  for key in pairs(pending_nodes_table) do
+    if key:find("^" .. id .. ":") then
+      pending_nodes_table[key] = nil
+    end
   end
 end
 
@@ -765,10 +764,15 @@ function prepareDevice(parent, id, obj_type, factory, properties)
     -- unlike pipewire-media-session, this logic here keeps the device
     -- acquired at all times and destroys it if someone else acquires
     rd:connect("notify::state", function (rd, pspec)
+      local state = rd["state"]
+
       if device_properties_table[id] ~= properties then
+        -- the device was removed while acquiring its reservation
+        if state == "acquired" then
+          rd:call("release")
+        end
         return
       end
-      local state = rd["state"]
 
       if state == "acquired" then
         -- create the device
