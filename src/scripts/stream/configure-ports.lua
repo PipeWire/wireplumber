@@ -100,3 +100,37 @@ SimpleEventHook {
     stream:configure_ports_with_props ()
   end
 }:register ()
+
+-- Takes a target out of passthrough when its last stream link is removed, so
+-- that links not made by us find its DSP ports again.
+SimpleEventHook {
+  name = "stream/configure-ports-on-stream-link-removed",
+  interests = {
+    EventInterest {
+      Constraint { "event.type", "=", "stream-link-removed" },
+    },
+  },
+  execute = function (event)
+    local stream_link = event:get_subject ()
+    local output = stream_link:get_output_stream ()
+    local input = stream_link:get_input_stream ()
+
+    for _, stream in pairs { output, input } do
+      -- the stream may be gone while this event was queued
+      if Interest { type = "AudioStream" }:matches (stream) and
+          (stream:get_active_features () & Feature.Stream.ACTIVE) ~= 0 and
+          stream:get_kind () == StreamKind.TARGET and
+          stream:is_exclusive () and
+          StreamLinkManager.get_peers_count (stream) == 0 then
+        local stream_props = stream:get_properties ()
+
+        log:info (stream, string.format (
+            "restoring the ports of stream:%d (node:%d) after passthrough: %s",
+            stream.id, stream:get_node_bound_id (),
+            tostring (stream_props ["node.name"])))
+
+        stream:configure_ports_with_props ()
+      end
+    end
+  end
+}:register ()

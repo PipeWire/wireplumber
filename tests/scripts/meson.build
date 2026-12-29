@@ -503,6 +503,13 @@ test(
 )
 
 test(
+  'scripts/stream/configure-ports-passthrough-ended',
+  script_tester,
+  args: ['script-tests', 'stream/configure-ports-passthrough-ended.lua'],
+  env: common_env,
+)
+
+test(
   'scripts/linking/unpositioned-target-downmix',
   script_tester,
   args: ['script-tests', 'linking/unpositioned-target-downmix.lua'],
