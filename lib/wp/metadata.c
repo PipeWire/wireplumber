@@ -493,12 +493,10 @@ metadata_iterator_fold (WpIterator *it, WpIteratorFoldFunc func, GValue *ret,
   const struct item *i;
 
   pw_array_for_each (i, &priv->metadata) {
-    if ((it_data->subject == PW_ID_ANY ||
-            it_data->subject == it_data->item->subject)) {
+    if (it_data->subject == PW_ID_ANY || it_data->subject == i->subject) {
       g_auto (GValue) item = G_VALUE_INIT;
       g_autoptr (WpMetadataItem) mi = wp_metadata_item_new (it_data->metadata,
-          it_data->item->subject, it_data->item->key, it_data->item->type,
-          it_data->item->value);
+          i->subject, i->key, i->type, i->value);
       g_value_init (&item, WP_TYPE_METADATA_ITEM);
       g_value_take_boxed (&item, g_steal_pointer (&mi));
       if (!func (&item, ret, data))
