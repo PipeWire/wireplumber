@@ -197,6 +197,13 @@ on_metadata_set (WpMetadata * m, GAsyncResult * res, WpCtl * self)
   }
 }
 
+static void
+on_last_metadata_set (WpMetadata * m, GAsyncResult * res, WpCtl * self)
+{
+  on_metadata_set (m, res, self);
+  g_main_loop_quit (self->loop);
+}
+
 /* quits once all the changes are stored */
 static void
 on_configured_stream_set (WpDefaultStreams * ds, GAsyncResult * res,
@@ -3021,9 +3028,9 @@ set_log_level_prepare (WpCtl * self, GError ** error)
 static void
 set_log_level_run (WpCtl * self)
 {
-  g_autoptr (GError) error = NULL;
   g_autoptr (WpIterator) client_it = NULL;
   g_auto (GValue) client_val = G_VALUE_INIT;
+  g_autoptr (GArray) ids = g_array_new (FALSE, FALSE, sizeof (guint32));
 
   g_autoptr (WpMetadata) settings = wp_object_manager_lookup (self->om, WP_TYPE_METADATA, NULL);
   if (!settings) {
@@ -3042,16 +3049,21 @@ set_log_level_run (WpCtl * self)
         if (client_id == SPA_ID_INVALID)
           continue;
 
-        wp_metadata_set (settings, client_id, "log.level", "", cmdline.set_log_level.level,
-            NULL, (GAsyncReadyCallback) on_metadata_set, self);
+        g_array_append_val (ids, client_id);
       }
   } else {
-    wp_metadata_set (settings, cmdline.set_log_level.id, "log.level", "", cmdline.set_log_level.level,
-        NULL, (GAsyncReadyCallback) on_metadata_set, self);
+    guint32 client_id = cmdline.set_log_level.id;
+    g_array_append_val (ids, client_id);
   }
 
-  wp_connection_sync (wp_core_get_connection (self->core),
-      NULL, (GAsyncReadyCallback) async_quit, self);
+  /* the changes are stored in order, so quit after the last one */
+  for (guint i = 0; i < ids->len; i++)
+    wp_metadata_set (settings, g_array_index (ids, guint32, i), "log.level", "",
+        cmdline.set_log_level.level, NULL, (GAsyncReadyCallback)
+        (i == ids->len - 1 ? on_last_metadata_set : on_metadata_set), self);
+
+  if (ids->len == 0)
+    g_main_loop_quit (self->loop);
   return;
 
 out:
