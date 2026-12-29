@@ -545,6 +545,39 @@ test_metadata_basic (TestFixture *fixture, gconstpointer data)
   g_assert_null (fixture->proxy_metadata);
 }
 
+static gboolean
+test_metadata_append_key (const GValue * item, GValue * ret, gpointer data)
+{
+  g_string_append (data, wp_metadata_item_get_key (g_value_get_boxed (item)));
+  return TRUE;
+}
+
+static void
+test_metadata_iterator_fold (TestFixture *fixture, gconstpointer data)
+{
+  g_autoptr (WpMetadata) metadata =
+      WP_METADATA (wp_impl_metadata_new (fixture->base.core));
+  g_autoptr (WpIterator) all = NULL;
+  g_autoptr (WpIterator) subject = NULL;
+  g_autoptr (GString) keys = g_string_new (NULL);
+
+  wp_metadata_set (metadata, 0, "a", NULL, "1");
+  wp_metadata_set (metadata, 1, "b", NULL, "2");
+  wp_metadata_set (metadata, 0, "c", NULL, "3");
+  test_object_activate (&fixture->base, WP_OBJECT (metadata),
+      WP_OBJECT_FEATURES_ALL);
+
+  all = wp_metadata_new_iterator (metadata, PW_ID_ANY);
+  g_assert_true (wp_iterator_fold (all, test_metadata_append_key, NULL, keys));
+  g_assert_cmpstr (keys->str, ==, "abc");
+
+  g_string_truncate (keys, 0);
+  subject = wp_metadata_new_iterator (metadata, 0);
+  g_assert_true (wp_iterator_fold (subject, test_metadata_append_key, NULL,
+      keys));
+  g_assert_cmpstr (keys->str, ==, "ac");
+}
+
 gint
 main (gint argc, gchar *argv[])
 {
@@ -553,6 +586,8 @@ main (gint argc, gchar *argv[])
 
   g_test_add ("/wp/metadata/basic", TestFixture, NULL,
       test_metadata_setup, test_metadata_basic, test_metadata_teardown);
+  g_test_add ("/wp/metadata/iterator-fold", TestFixture, NULL,
+      test_metadata_setup, test_metadata_iterator_fold, test_metadata_teardown);
 
   return g_test_run ();
 }
