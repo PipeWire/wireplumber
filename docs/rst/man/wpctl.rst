@@ -306,7 +306,8 @@ Arguments:
 
 Options:
   **-d**, **--delete**
-    Delete the saved setting value (no KEY means delete all)
+    Delete the saved setting value and go back to the value of the
+    configuration (no KEY means delete all)
   **-s**, **--save**
     Save the setting value (no KEY means save all, no VAL means current value)
   **-r**, **--reset**

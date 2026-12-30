@@ -1168,7 +1168,7 @@ wp_settings_save_closure (WpSettings *self, const char *name,
 }
 
 /*!
- * \brief Deletes a saved setting to not make it persistent after reboot
+ * \brief Deletes a saved setting, going back to its configuration value
  * \ingroup wpsettings
  * \param self the settings object
  * \param name the name of the saved setting to be deleted
@@ -1189,7 +1189,7 @@ wp_settings_delete (WpSettings *self, const char *name,
 }
 
 /*!
- * \brief Deletes a saved setting to not make it persistent after reboot,
+ * \brief Deletes a saved setting, going back to its configuration value and
  * invoking \a closure once it is removed
  * \ingroup wpsettings
  * \param self the settings object
@@ -1380,7 +1380,7 @@ wp_settings_save_all_closure (WpSettings *self, GCancellable * cancellable,
 }
 
 /*!
- * \brief Deletes all saved setting to not make them persistent after reboot
+ * \brief Deletes all saved settings, going back to their configuration values
  * \ingroup wpsettings
  * \param self the settings object
  * \param cancellable (nullable): a cancellable for the async operation
@@ -1399,8 +1399,8 @@ wp_settings_delete_all (WpSettings *self, GCancellable * cancellable,
 }
 
 /*!
- * \brief Deletes all saved setting to not make them persistent after reboot,
- * invoking \a closure once they are removed
+ * \brief Deletes all saved settings, going back to their configuration values
+ * and invoking \a closure once they are removed
  * \ingroup wpsettings
  * \param self the settings object
  * \param cancellable (nullable): a cancellable for the async operation

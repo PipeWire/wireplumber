@@ -160,7 +160,8 @@ Changing settings
 
    Binds :c:func:`wp_settings_delete`
 
-   Deletes the persisted value of a setting. The current value is not changed.
+   Deletes the persisted value of a setting. The setting goes back to its value
+   from the configuration.
 
    :param string name: the name of the setting
    :param function callback: *(optional)* called once the change is stored, or

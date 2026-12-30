@@ -53,18 +53,6 @@ wp_settings_plugin_init (WpSettingsPlugin * self)
 {
 }
 
-static void
-on_persistent_metadata_changed (WpImplMetadata *m, guint32 subject,
-    const gchar *key, const gchar *type, const gchar *value, gpointer d)
-{
-  WpSettingsPlugin *self = WP_SETTINGS_PLUGIN (d);
-
-  /* Also update current settings with new value */
-  if (subject == 0 && value)
-    wp_impl_metadata_set (self->impl_metadata, 0, key, "Spa:String:JSON",
-        value);
-}
-
 WpProperties *
 load_configuration_settings (WpSettingsPlugin *self)
 {
@@ -113,33 +101,18 @@ load_configuration_settings (WpSettingsPlugin *self)
   return g_steal_pointer (&res);
 }
 
-static void
-on_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
-    gpointer user_data)
+/* loads the given setting, or all of them if name is NULL */
+static gboolean
+load_settings (WpSettingsPlugin *self, const gchar *name)
 {
-  WpTransition *transition = WP_TRANSITION (user_data);
-  WpSettingsPlugin *self = wp_transition_get_source_object (transition);
-  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
   g_autoptr (WpProperties) config_settings = NULL;
-  g_autoptr (GError) error = NULL;
   g_autoptr (WpIterator) it = NULL;
   g_auto (GValue) item = G_VALUE_INIT;
 
-  if (!wp_object_activate_finish (WP_OBJECT (m), res, &error)) {
-    g_prefix_error (&error, "Failed to activate \"%s\": "
-        "Metadata object ", self->metadata_name);
-    wp_transition_return_error (transition, g_steal_pointer (&error));
-    return;
-  }
-
   /* Load settings from configuration */
   config_settings = load_configuration_settings (self);
-  if (!config_settings) {
-    wp_transition_return_error (transition, g_error_new (
-        WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
-        "failed to parse settings"));
-    return;
-  }
+  if (!config_settings)
+    return FALSE;
 
   /* Update the configuration properties with persistent settings */
   it = wp_impl_metadata_new_iterator (
@@ -161,6 +134,9 @@ on_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
     const gchar *value;
     g_autoptr (WpSpaJson) spec_json = NULL;
     g_autoptr (WpSpaJson) def_value = NULL;
+
+    if (name && !g_str_equal (name, key))
+      continue;
 
     /* Use configuration value if found, otherwise use default value */
     value = wp_properties_get (config_settings, key);
@@ -187,7 +163,51 @@ on_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
     /* Add setting in the metadata */
     wp_debug_object (self, "adding setting to %s metadata: %s = %s",
         self->metadata_name, key, value);
-    wp_impl_metadata_set (m, 0, key, "Spa:String:JSON", value);
+    wp_impl_metadata_set (self->impl_metadata, 0, key, "Spa:String:JSON", value);
+  }
+
+  return TRUE;
+}
+
+static void
+on_persistent_metadata_changed (WpImplMetadata *m, guint32 subject,
+    const gchar *key, const gchar *type, const gchar *value, gpointer d)
+{
+  WpSettingsPlugin *self = WP_SETTINGS_PLUGIN (d);
+
+  if (subject != 0)
+    return;
+
+  /* Also update current settings with new value, or go back to the values of
+   * the configuration if the persistent settings were removed */
+  if (value)
+    wp_impl_metadata_set (self->impl_metadata, 0, key, "Spa:String:JSON",
+        value);
+  else
+    load_settings (self, key);
+}
+
+static void
+on_metadata_activated (WpImplMetadata * m, GAsyncResult * res,
+    gpointer user_data)
+{
+  WpTransition *transition = WP_TRANSITION (user_data);
+  WpSettingsPlugin *self = wp_transition_get_source_object (transition);
+  g_autoptr (WpCore) core = wp_object_get_core (WP_OBJECT (self));
+  g_autoptr (GError) error = NULL;
+
+  if (!wp_object_activate_finish (WP_OBJECT (m), res, &error)) {
+    g_prefix_error (&error, "Failed to activate \"%s\": "
+        "Metadata object ", self->metadata_name);
+    wp_transition_return_error (transition, g_steal_pointer (&error));
+    return;
+  }
+
+  if (!load_settings (self, NULL)) {
+    wp_transition_return_error (transition, g_error_new (
+        WP_DOMAIN_LIBRARY, WP_LIBRARY_ERROR_OPERATION_FAILED,
+        "failed to parse settings"));
+    return;
   }
 
   wp_object_update_features (WP_OBJECT (self), WP_PLUGIN_FEATURE_ENABLED, 0);
