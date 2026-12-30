@@ -1,6 +1,6 @@
 -- WirePlumber
 --
--- Copyright © 2025 Phosh.mobi e.V.
+-- Copyright © 2025-2026 Phosh.mobi e.V.
 --    @author Guido Günther <agx@sigxcpu.org>
 --
 -- SPDX-License-Identifier: MIT
@@ -11,9 +11,20 @@ log = Log.open_topic("s-node")
 
 local cutils = require ("common-utils")
 
+-- Modem calls that bypass PipeWire have no stream linked to the role's sink
+-- but their volume can be adjusted via the sink of the voice call profile
+function findVoiceCallNode (node_om)
+  return node_om:lookup {
+    type = "node",
+    Constraint { "media.class", "=", "Audio/Sink" },
+    Constraint { "device.profile.name", "#", "Voice Call:*", type = "pw" },
+  }
+end
+
 function findHighestPriorityRoleNode (node_om)
   local best_role = nil
   local best_prio = 0
+  local call_node = findVoiceCallNode (node_om)
 
   local default_role = Settings.get ("node.stream.default-media-role")
   if default_role then
@@ -43,9 +54,23 @@ function findHighestPriorityRoleNode (node_om)
        end
      end
 
-     if ni.state == "running" then
+     local active = ni.state == "running"
+     local control = ni
+
+     -- Treat a modem call like an active stream with that role
+     if call_node and roles then
+       for i, v in ipairs (Json.Raw (roles):parse ()) do
+         if v == "Communication" then
+           active = true
+           control = call_node
+           break
+         end
+       end
+     end
+
+     if active then
        if prio > best_prio then
-         best_role = node_name
+         best_role = control.properties ["node.name"]
          best_prio = prio
        end
      end
@@ -53,6 +78,10 @@ function findHighestPriorityRoleNode (node_om)
 
   log:info (string.format ("Volume control is on : '%s', prio %d", best_role, best_prio))
   local metadata = cutils.get_default_metadata_object ()
+  if metadata == nil then
+    return
+  end
+
   metadata:set (0, "current.role-based.volume.control", "Spa:String:JSON",
                 Json.Object { ["name"] = best_role }:to_string ())
 end
@@ -84,6 +113,11 @@ SimpleEventHook {
       Constraint { "event.type", "=", "node-state-changed" },
       Constraint { "media.class", "=", "Audio/Sink" },
       Constraint { "node.name", "#", "input.loopback.sink.role.*" }
+    },
+    EventInterest {
+      Constraint { "event.type", "c", "node-added", "node-removed" },
+      Constraint { "media.class", "=", "Audio/Sink" },
+      Constraint { "device.profile.name", "#", "Voice Call:*" }
     },
   },
   execute = function (event)
