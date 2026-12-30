@@ -1,6 +1,6 @@
 -- WirePlumber
 --
--- Copyright © 2025 Phosh.mobi e.V.
+-- Copyright © 2025-2026 Phosh.mobi e.V.
 --    @author Guido Günther <agx@sigxcpu.org>
 --
 -- SPDX-License-Identifier: MIT
@@ -9,10 +9,21 @@
 
 log = Log.open_topic("s-stream")
 
+-- Modem calls that bypass PipeWire have no stream linked to the role's sink
+-- but their volume can be adjusted via the sink of the voice call profile
+function findVoiceCallStream (stream_om)
+  return stream_om:lookup {
+    type = "AudioStream",
+    Constraint { "shape", "=", StreamShape.SINK, type = "gobject" },
+    Constraint { "device.profile.name", "#", "Voice Call:*", type = "pw" },
+  }
+end
+
 function findHighestPriorityRoleStream (stream_om, metadata_om)
   local best_role = nil
   local best_stream = nil
   local best_prio = 0
+  local call_stream = findVoiceCallStream (stream_om)
 
   local default_role = Settings.get ("stream.default-media-role")
   if default_role then
@@ -45,10 +56,24 @@ function findHighestPriorityRoleStream (stream_om, metadata_om)
 
      -- Streams do not have a state, so the state of their node is used
      local node = stream:get_node ()
-     if node and node.state == "running" then
+     local active = node and node.state == "running"
+     local control = stream
+
+     -- Treat a modem call like an active stream with that role
+     if call_stream and roles then
+       for i, v in ipairs (Json.Raw (roles):parse ()) do
+         if v == "Communication" then
+           active = true
+           control = call_stream
+           break
+         end
+       end
+     end
+
+     if active then
        if prio > best_prio then
-         best_role = stream_name
-         best_stream = stream:get_port_group ()
+         best_role = control:get_property ("node.name")
+         best_stream = control:get_port_group ()
          best_prio = prio
        end
      end
@@ -61,6 +86,10 @@ function findHighestPriorityRoleStream (stream_om, metadata_om)
   local metadata = metadata_om:lookup {
     Constraint { "metadata.name", "=", "default" },
   }
+  if metadata == nil then
+    return
+  end
+
   metadata:set (0, "current.role-based.volume.control", "Spa:String:JSON",
                 Json.Object {
                   ["name"] = best_role,
@@ -97,6 +126,12 @@ SimpleEventHook {
       Constraint { "event.type", "=", "node-state-changed" },
       Constraint { "media.class", "=", "Audio/Sink" },
       Constraint { "node.name", "#", "input.loopback.sink.role.*" }
+    },
+    EventInterest {
+      Constraint { "event.type", "c", "stream-added", "stream-removed" },
+      Constraint { "event.stream.type", "=", "audio" },
+      Constraint { "shape", "=", StreamShape.SINK, type = "gobject" },
+      Constraint { "device.profile.name", "#", "Voice Call:*" }
     },
   },
   execute = function (event)
